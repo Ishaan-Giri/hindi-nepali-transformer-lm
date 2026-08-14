@@ -501,16 +501,36 @@ async def crawl_domain(
     complete_marker = urls_dir / f"{spec.name}.complete"
 
     pacer = Pacer(spec.crawl_delay)
+    # Caps concurrent in-flight requests to this domain. Without this, a domain that
+    # is merely slow (not hung) would still have its throughput capped at
+    # 1/response_latency instead of 1/crawl_delay, because awaiting each fetch to
+    # completion before starting the next serializes on response time rather than on
+    # request-start time -- exactly the bug Pacer exists to avoid, reintroduced by a
+    # sequential await loop. Measured live: annapurnapost.com answers in 1.5-6s, so a
+    # sequential loop fetched at ~0.3/s against an intended 1/s. A small semaphore
+    # lets several slow responses overlap while still starting only one request/s.
+    in_flight = asyncio.Semaphore(4)
+
+    async def fetch_one(url: str) -> None:
+        """Fetch a single URL, releasing its concurrency slot when done."""
+        try:
+            await fetch_article(client, spec, url, state, writer)
+        finally:
+            in_flight.release()
 
     async def fetch_batch(urls: list[str]) -> None:
-        """Fetch each not-yet-done URL in a batch, honouring the crawl delay."""
+        """Launch fetches for each not-yet-done URL, paced at request-start time."""
+        tasks: list[asyncio.Task] = []
         for url in urls:
             if state.budget_exhausted():
-                return
+                break
             if url in state.done:
                 continue
             await pacer.wait()
-            await fetch_article(client, spec, url, state, writer)
+            await in_flight.acquire()
+            tasks.append(asyncio.create_task(fetch_one(url)))
+        if tasks:
+            await asyncio.gather(*tasks)
 
     if complete_marker.exists() and cache_path.exists():
         cached = [
