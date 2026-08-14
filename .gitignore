@@ -1,0 +1,19 @@
+# Corpus shards, crawl state and HF cache. Anchored to the repo root so that
+# per-language directories such as hindi/data/ are NOT ignored -- their split
+# manifests are committed.
+/data/
+/logs/
+*.jsonl
+*.jsonl.gz
+*.pdf
+*.csv
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Tokenizer *.model and *.vocab are deliberately NOT ignored: they are Phase 1
+# deliverables 6 and 7 (~1 MB each), committed under hindi/tokenizer/ and
+# nepali/tokenizer/.
