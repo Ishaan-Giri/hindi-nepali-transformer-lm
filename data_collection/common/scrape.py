@@ -162,6 +162,10 @@ class CrawlState:
         self.stop = False
         self.disk_paused = False
         self.lock = asyncio.Lock()
+        self._loop = asyncio.get_running_loop()
+        self._last_report_time = self._loop.time()
+        self._last_report_docs = 0
+        self._last_report_bytes = 0
 
     def budget_exhausted(self) -> bool:
         """True once the byte target is met, a stop signal fires, or disk is low."""
@@ -187,6 +191,36 @@ class CrawlState:
                 flush=True,
             )
 
+    def report_progress(self, min_interval: float = 30.0) -> None:
+        """Print a rate-and-ETA heartbeat, throttled to at most once per interval.
+
+        Fetching can run silent for hours otherwise: sitemap-walk progress only
+        prints every 50 sitemaps, and a domain served entirely from the URL cache
+        never walks a sitemap at all. This is what makes ``tail -f`` on a crawl log
+        actually show something is happening.
+        """
+        now = self._loop.time()
+        elapsed = now - self._last_report_time
+        if elapsed < min_interval:
+            return
+
+        docs_delta = self.docs - self._last_report_docs
+        bytes_delta = self.bytes_collected - self._last_report_bytes
+        rate = docs_delta / elapsed if elapsed else 0.0
+        remaining_bytes = max(0, self.target_bytes - self.bytes_collected)
+        bytes_rate = bytes_delta / elapsed if elapsed else 0.0
+        eta = f"{remaining_bytes / bytes_rate / 60:.0f} min" if bytes_rate > 0 else "unknown"
+
+        print(
+            f"[progress] {self.docs:,} docs, {self.bytes_collected / 1e6:.1f} MB "
+            f"({100 * self.bytes_collected / self.target_bytes:.1f}% of target) -- "
+            f"{rate:.1f} docs/s, ETA {eta}",
+            flush=True,
+        )
+        self._last_report_time = now
+        self._last_report_docs = self.docs
+        self._last_report_bytes = self.bytes_collected
+
     async def record(self, writer: ShardWriter, url: str, doc: Document | None) -> None:
         """Persist a fetch result, writing the document before marking the URL done.
 
@@ -205,6 +239,7 @@ class CrawlState:
             self.done.add(url)
             if self.docs % 200 == 0:  # shutil.disk_usage is cheap but not free
                 self.check_disk()
+            self.report_progress()
 
     def close(self) -> None:
         """Close the done-log handle."""
