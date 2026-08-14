@@ -60,8 +60,21 @@ _JUNK = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufeff\u200b\u200e\u200f]")
 #: Runs of blank lines and horizontal whitespace left behind by HTML extraction.
 _BLANK_LINES = re.compile(r"\n{3,}")
 _SPACES = re.compile("[ \t\u00a0]{2,}")
-_BLANK_LINES = re.compile(r"\n{3,}")
-_SPACES = re.compile(r"[ \t ]{2,}")
+
+#: Standalone ad-slot / boilerplate labels that some sites (jansatta, khabarhub,
+#: annapurnapost, jagran, prabhatkhabar) occasionally leave inline where an ad unit
+#: sat in the page -- measured at 0.8-1.5% of documents across all five domains kept
+#: in the corpus. Matched only as a *standalone line* (optionally with surrounding
+#: whitespace), so a word that happens to contain one of these as part of real prose
+#: is left alone. This is a background-noise filter, not a substitute for excluding
+#: a domain whose extraction is structurally broken -- amarujala.com and
+#: hamrakura.com were dropped entirely rather than patched here; see
+#: sources_hindi.yaml and sources_nepali.yaml for why.
+_AD_LINE = re.compile(
+    "(?:^|\n)[ \t]*(?:\u0935\u093f\u091c\u094d\u091e\u093e\u092a\u0928"
+    "|Advertisement|\u092a\u094d\u0930\u093e\u092f\u094b\u091c\u093f\u0924"
+    "|Sponsored)[ \t]*(?=\n|$)"
+)
 
 
 @dataclass
@@ -102,6 +115,7 @@ def normalize(text: str) -> str:
     text = _JUNK.sub("", text)
     text = _STRAY_ZW.sub("", text)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = _AD_LINE.sub("\n", text)  # must run before whitespace collapse
     text = _SPACES.sub(" ", text)
     text = _BLANK_LINES.sub("\n\n", text)
     return text.strip()

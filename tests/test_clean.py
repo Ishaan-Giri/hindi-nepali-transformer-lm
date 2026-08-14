@@ -154,3 +154,22 @@ def test_per_method_counts_feed_the_manual_fraction_table() -> None:
         )
     )
     assert stats.per_method == {MANUAL: 1, DOWNLOADED: 1}
+
+
+def test_standalone_ad_marker_line_is_stripped() -> None:
+    """A bare 'विज्ञापन' / 'Advertisement' line (an ad-slot label) is removed."""
+    text = "रोहतक स्टेडियम में मैराथन का आयोजन।\nविज्ञापन\nप्रतियोगिता में हजारों धावक भाग लेंगे।"
+    cleaned = normalize(text)
+    assert "स्टेडियम" in cleaned and "धावक" in cleaned
+    lines = [ln.strip() for ln in cleaned.split("\n") if ln.strip()]
+    assert "विज्ञापन" not in lines
+
+    text_en = "The marathon was held today.\nAdvertisement\nThousands of runners took part."
+    cleaned_en = normalize(text_en)
+    assert "Advertisement" not in cleaned_en.split("\n")
+
+
+def test_ad_marker_as_substring_in_real_prose_is_preserved() -> None:
+    """'विज्ञापन' used as an ordinary word inside a sentence must not be stripped."""
+    text = "सरकार ने नई विज्ञापन नीति की घोषणा की, जिसमें डिजिटल विज्ञापनों पर नियंत्रण होगा।"
+    assert normalize(text) == text
