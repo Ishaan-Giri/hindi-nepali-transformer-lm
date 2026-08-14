@@ -6,24 +6,30 @@ article pages, which only works if we enumerate *article* URLs rather than pagin
 through category listings -- listing pages serve short teasers that repeat heavily
 across pages, so they yield a small fraction of their apparent volume.
 
-The crawler therefore runs in two stages:
+Each domain runs one task that *interleaves* discovery and fetching:
 
-``discover``
-    robots.txt -> declared sitemaps (or ``/sitemap.xml``) -> recursively expand
-    sitemap indexes -> write article URLs to ``urls.txt``.
+1. robots.txt -> declared sitemaps (or ``/sitemap.xml``, or a date-partitioned
+   archive) -> recursively expand sitemap indexes.
+2. As each sitemap is read, its article URLs are appended to the domain's
+   ``urls/<domain>.txt`` and immediately fetched, extracted with trafilatura, and
+   written as :class:`~.sources.Document` records.
 
-``fetch``
-    Read ``urls.txt``, skip anything already in ``done.txt``, fetch the page, extract
-    the article body with trafilatura, append a :class:`~.sources.Document`.
+Interleaving matters for wall-clock. Enumerating a domain first and fetching second
+means nothing is collected until discovery finishes, and sitemap responses are slow
+enough (0.3-5.6s each, measured) that a domain with a thousand nested sitemaps stalls
+for the better part of an hour. Running one task per domain also stops a slow site
+from blocking the others.
 
-Politeness: one request per second per domain by default, ``robots.txt`` is honoured
-including any longer declared ``Crawl-delay``, and the User-Agent carries a contact
-address. Domains are crawled concurrently, each sequentially, so the aggregate rate
-scales with the number of domains rather than hammering any single site.
+Politeness: one request per second per domain by default, covering sitemap and article
+requests alike, with ``robots.txt`` honoured including any longer declared
+``Crawl-delay``, and a User-Agent carrying a contact address. The interval is measured
+between request *starts* (see :class:`Pacer`), so slow sites are polled at the intended
+rate rather than being penalised twice for their latency.
 
 Resume: ``done.txt`` holds one fetched URL per line and is appended to only *after*
 the document has been flushed to disk. A crash can therefore cause a refetch, never a
-silently dropped document.
+silently dropped document. A ``urls/<domain>.complete`` marker records that a domain
+was fully enumerated, so later runs skip straight to fetching.
 """
 
 from __future__ import annotations
@@ -190,6 +196,31 @@ async def _get(client: httpx.AsyncClient, url: str) -> httpx.Response | None:
     return response if response.status_code == 200 else None
 
 
+class Pacer:
+    """Enforces a minimum interval between the *starts* of successive requests.
+
+    Sleeping for the full crawl delay after each response makes the true period
+    ``latency + delay``, so a site answering in three seconds gets polled every four
+    -- a quarter of the intended rate, with the slowest sites penalised hardest.
+    Measuring from the previous request's start keeps the rate at exactly one request
+    per ``delay`` regardless of latency, which is what ``Crawl-delay`` actually means.
+    """
+
+    def __init__(self, delay: float) -> None:
+        """Create a pacer enforcing ``delay`` seconds between request starts."""
+        self.delay = delay
+        self._next_allowed = 0.0
+
+    async def wait(self) -> None:
+        """Sleep until the next request is allowed to start."""
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        if now < self._next_allowed:
+            await asyncio.sleep(self._next_allowed - now)
+            now = loop.time()
+        self._next_allowed = now + self.delay
+
+
 def _local_name(tag: object) -> str:
     """Strip any XML namespace from a tag, e.g. ``{ns}loc`` -> ``loc``."""
     if not isinstance(tag, str):
@@ -245,6 +276,7 @@ async def discover_domain(
     robots: RobotFileParser | None,
     cache_path: Path | None = None,
     stop: "CrawlState | None" = None,
+    pacer: "Pacer | None" = None,
 ) -> AsyncIterator[list[str]]:
     """Yield batches of article URLs as each sitemap is walked.
 
@@ -264,6 +296,8 @@ async def discover_domain(
         cache_path: If given, every discovered URL is appended here as it is found, so
             an interrupted discovery is not repeated from scratch.
         stop: Optional crawl state consulted so discovery halts on shutdown.
+        pacer: Shared rate limiter, so sitemap requests draw from the same
+            one-request-per-crawl-delay budget as article fetches.
 
     Yields:
         Lists of newly discovered article URLs, in discovery order.
@@ -296,9 +330,10 @@ async def discover_domain(
                 if not sm_pattern.search(sitemap_url):
                     continue
 
+            if pacer is not None:
+                await pacer.wait()
             response = await _get(client, sitemap_url)
             walked += 1
-            await asyncio.sleep(spec.crawl_delay)
             if response is None:
                 continue
 
@@ -406,6 +441,8 @@ async def crawl_domain(
     cache_path = urls_dir / f"{spec.name}.txt"
     complete_marker = urls_dir / f"{spec.name}.complete"
 
+    pacer = Pacer(spec.crawl_delay)
+
     async def fetch_batch(urls: list[str]) -> None:
         """Fetch each not-yet-done URL in a batch, honouring the crawl delay."""
         for url in urls:
@@ -413,8 +450,8 @@ async def crawl_domain(
                 return
             if url in state.done:
                 continue
+            await pacer.wait()
             await fetch_article(client, spec, url, state, writer)
-            await asyncio.sleep(spec.crawl_delay)
 
     if complete_marker.exists() and cache_path.exists():
         cached = [
@@ -431,7 +468,7 @@ async def crawl_domain(
         f"[{spec.name}] crawl_delay={spec.crawl_delay}s; discovering and fetching",
         flush=True,
     )
-    async for batch in discover_domain(client, spec, robots, cache_path, state):
+    async for batch in discover_domain(client, spec, robots, cache_path, state, pacer):
         await fetch_batch(batch)
         if state.budget_exhausted():
             return
