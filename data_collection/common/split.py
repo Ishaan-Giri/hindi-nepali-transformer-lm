@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Iterator
 
 from .sources import Document, ShardWriter, read_documents
 
@@ -131,27 +133,74 @@ def split_corpus(clean_dir: Path, out_root: Path, manifest_path: Path) -> dict:
     return manifest
 
 
-def export_plain_text(shard_dir: Path, out_path: Path, max_docs: int | None = None) -> int:
-    """Write one document per line as plain text, for SentencePiece training input.
+#: SentencePiece silently *skips* input lines longer than its ``max_sentence_length``
+#: (4192 bytes by default) rather than truncating them. Documents in this corpus
+#: average several thousand characters, so exporting one document per line would drop
+#: most of the training data without any error. Sentences are exported instead, and
+#: the few that still exceed this are split on whitespace.
+MAX_EXPORT_CHARS = 2_000
 
-    Newlines inside a document are replaced with spaces so that each line is one
-    training sentence from SentencePiece's point of view.
+#: Sentence terminators: danda, double danda, and Latin-style punctuation that appears
+#: in both corpora.
+_SENTENCE_END = re.compile(r"(?<=[।॥?!])\s+|\n+")
+
+
+def iter_sentences(text: str) -> Iterator[str]:
+    """Split a document into sentence-like units for tokenizer training.
+
+    Splits on danda (।), double danda (॥), question and exclamation marks, and line
+    breaks. Any fragment still longer than :data:`MAX_EXPORT_CHARS` is broken on
+    whitespace, since an over-long line would be discarded by SentencePiece.
+
+    Args:
+        text: Document text.
+
+    Yields:
+        Non-empty sentence strings.
+    """
+    for fragment in _SENTENCE_END.split(text):
+        fragment = fragment.strip()
+        if not fragment:
+            continue
+        if len(fragment) <= MAX_EXPORT_CHARS:
+            yield fragment
+            continue
+        words = fragment.split()
+        chunk: list[str] = []
+        length = 0
+        for word in words:
+            if length + len(word) + 1 > MAX_EXPORT_CHARS and chunk:
+                yield " ".join(chunk)
+                chunk, length = [], 0
+            chunk.append(word)
+            length += len(word) + 1
+        if chunk:
+            yield " ".join(chunk)
+
+
+def export_plain_text(
+    shard_dir: Path, out_path: Path, max_docs: int | None = None
+) -> int:
+    """Write one sentence per line as plain text, for SentencePiece training input.
 
     Args:
         shard_dir: Split shard directory to export.
         out_path: Destination text file.
-        max_docs: Optional cap, used to keep tokenizer sweep inputs small.
+        max_docs: Optional cap on documents read, to bound sweep input size.
 
     Returns:
-        Number of documents written.
+        Number of sentence lines written.
     """
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    written = 0
+    lines = 0
+    docs = 0
     with out_path.open("w", encoding="utf-8") as handle:
         for doc in read_documents(Path(shard_dir)):
-            handle.write(doc.text.replace("\n", " ").strip() + "\n")
-            written += 1
-            if max_docs is not None and written >= max_docs:
+            for sentence in iter_sentences(doc.text):
+                handle.write(sentence + "\n")
+                lines += 1
+            docs += 1
+            if max_docs is not None and docs >= max_docs:
                 break
-    return written
+    return lines
