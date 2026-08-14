@@ -32,11 +32,11 @@ import asyncio
 import gzip
 import re
 import signal
-import sys
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from typing import AsyncIterator
+from urllib.parse import urljoin
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -240,20 +240,33 @@ def _parse_sitemap(content: bytes) -> tuple[list[str], list[str]]:
 
 
 async def discover_domain(
-    client: httpx.AsyncClient, spec: DomainSpec, robots: RobotFileParser | None
-) -> list[str]:
-    """Enumerate article URLs for one domain by walking its sitemaps.
+    client: httpx.AsyncClient,
+    spec: DomainSpec,
+    robots: RobotFileParser | None,
+    cache_path: Path | None = None,
+    stop: "CrawlState | None" = None,
+) -> AsyncIterator[list[str]]:
+    """Yield batches of article URLs as each sitemap is walked.
 
-    Expands nested sitemap indexes breadth-first, applying ``spec.url_pattern`` and
-    ``robots.txt`` rules, until ``spec.max_urls`` article URLs are collected.
+    Yielding incrementally rather than returning one list at the end matters for
+    wall-clock: sitemap responses can take several seconds each, so a domain with a
+    thousand nested sitemaps takes the better part of an hour to enumerate fully. The
+    caller can start fetching articles from the first batch instead of waiting.
+
+    Expands nested sitemap indexes breadth-first, applying ``spec.url_pattern``,
+    ``spec.sitemap_pattern`` and ``robots.txt`` rules, until ``spec.max_urls`` URLs
+    have been produced.
 
     Args:
         client: Shared HTTP client.
         spec: Domain configuration.
         robots: Parsed robots.txt, or None if unavailable.
+        cache_path: If given, every discovered URL is appended here as it is found, so
+            an interrupted discovery is not repeated from scratch.
+        stop: Optional crawl state consulted so discovery halts on shutdown.
 
-    Returns:
-        Deduplicated article URLs, capped at ``spec.max_urls``.
+    Yields:
+        Lists of newly discovered article URLs, in discovery order.
     """
     queue = list(spec.sitemaps) + spec.date_sitemap_urls()
     if not queue and robots is not None:
@@ -264,37 +277,61 @@ async def discover_domain(
     pattern = re.compile(spec.url_pattern) if spec.url_pattern else None
     sm_pattern = re.compile(spec.sitemap_pattern) if spec.sitemap_pattern else None
     seen_sitemaps: set[str] = set()
-    urls: dict[str, None] = {}  # dict preserves discovery order while deduping
+    seen_urls: set[str] = set()
     roots = set(queue)
+    cache = cache_path.open("a", encoding="utf-8") if cache_path else None
+    walked = 0
 
-    while queue and len(urls) < spec.max_urls:
-        sitemap_url = queue.pop(0)
-        if sitemap_url in seen_sitemaps:
-            continue
-        seen_sitemaps.add(sitemap_url)
-        # Root sitemaps are always followed; nested ones may be narrowed so we do not
-        # spend requests on tag/author/category sitemaps that yield no article text.
-        if sm_pattern is not None and sitemap_url not in roots:
-            if not sm_pattern.search(sitemap_url):
+    try:
+        while queue and len(seen_urls) < spec.max_urls:
+            if stop is not None and stop.budget_exhausted():
+                return
+            sitemap_url = queue.pop(0)
+            if sitemap_url in seen_sitemaps:
+                continue
+            seen_sitemaps.add(sitemap_url)
+            # Root sitemaps are always followed; nested ones may be narrowed so we do
+            # not spend requests on tag/author/category sitemaps with no article text.
+            if sm_pattern is not None and sitemap_url not in roots:
+                if not sm_pattern.search(sitemap_url):
+                    continue
+
+            response = await _get(client, sitemap_url)
+            walked += 1
+            await asyncio.sleep(spec.crawl_delay)
+            if response is None:
                 continue
 
-        response = await _get(client, sitemap_url)
-        await asyncio.sleep(spec.crawl_delay)
-        if response is None:
-            continue
+            nested, pages = _parse_sitemap(response.content)
+            queue.extend(nested)
 
-        nested, pages = _parse_sitemap(response.content)
-        queue.extend(nested)
-        for url in pages:
-            if len(urls) >= spec.max_urls:
-                break
-            if pattern is not None and not pattern.search(url):
-                continue
-            if robots is not None and not robots.can_fetch(DEFAULT_USER_AGENT, url):
-                continue
-            urls[url] = None
+            batch = []
+            for url in pages:
+                if len(seen_urls) >= spec.max_urls:
+                    break
+                if url in seen_urls:
+                    continue
+                if pattern is not None and not pattern.search(url):
+                    continue
+                if robots is not None and not robots.can_fetch(DEFAULT_USER_AGENT, url):
+                    continue
+                seen_urls.add(url)
+                batch.append(url)
 
-    return list(urls)
+            if batch:
+                if cache is not None:
+                    cache.write("".join(u + "\n" for u in batch))
+                    cache.flush()
+                yield batch
+            if walked % 50 == 0:
+                print(
+                    f"[{spec.name}] walked {walked} sitemaps, "
+                    f"{len(seen_urls):,} URLs, {len(queue):,} queued",
+                    flush=True,
+                )
+    finally:
+        if cache is not None:
+            cache.close()
 
 
 async def load_robots(
@@ -316,44 +353,89 @@ async def load_robots(
     return parser
 
 
-async def crawl_domain(
+async def fetch_article(
     client: httpx.AsyncClient,
     spec: DomainSpec,
-    urls: list[str],
+    url: str,
     state: CrawlState,
     writer: ShardWriter,
 ) -> None:
-    """Fetch and extract every not-yet-done URL for one domain, at its crawl delay.
+    """Fetch one article, extract its body, and record the outcome.
 
-    Runs sequentially within the domain; concurrency across domains comes from
-    running one of these per domain. Stops early once the language byte budget is met
-    or a shutdown signal arrives.
+    Records the URL as done even when extraction yields nothing, so a page that is not
+    an article is not retried on the next run.
     """
-    for url in urls:
+    response = await _get(client, url)
+    if response is None:
+        await state.record(writer, url, None)
+        return
+
+    text = trafilatura.extract(
+        response.text,
+        include_comments=False,
+        include_tables=False,
+        no_fallback=False,
+    )
+    doc = None
+    if text and len(text) >= MIN_ARTICLE_CHARS:
+        doc = Document.create(
+            text=text, source=spec.name, collection_method=MANUAL, url=url
+        )
+    await state.record(writer, url, doc)
+
+
+async def crawl_domain(
+    client: httpx.AsyncClient,
+    spec: DomainSpec,
+    state: CrawlState,
+    writer: ShardWriter,
+    lang_dir: Path,
+) -> None:
+    """Discover and fetch one domain as a single pipeline, at its crawl delay.
+
+    Discovery and fetching are interleaved: URLs are fetched as soon as the sitemap
+    that contains them has been read, rather than after the domain is fully
+    enumerated. Both share the same one-request-per-``crawl_delay`` budget, so the
+    politeness guarantee is unchanged.
+
+    Domains already fully enumerated on a previous run reuse the cached URL list and
+    skip discovery entirely.
+    """
+    urls_dir = lang_dir / "urls"
+    urls_dir.mkdir(parents=True, exist_ok=True)
+    cache_path = urls_dir / f"{spec.name}.txt"
+    complete_marker = urls_dir / f"{spec.name}.complete"
+
+    async def fetch_batch(urls: list[str]) -> None:
+        """Fetch each not-yet-done URL in a batch, honouring the crawl delay."""
+        for url in urls:
+            if state.budget_exhausted():
+                return
+            if url in state.done:
+                continue
+            await fetch_article(client, spec, url, state, writer)
+            await asyncio.sleep(spec.crawl_delay)
+
+    if complete_marker.exists() and cache_path.exists():
+        cached = [
+            line.strip()
+            for line in cache_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        print(f"[{spec.name}] {len(cached):,} URLs from cache", flush=True)
+        await fetch_batch(cached)
+        return
+
+    robots = await load_robots(client, spec)
+    print(
+        f"[{spec.name}] crawl_delay={spec.crawl_delay}s; discovering and fetching",
+        flush=True,
+    )
+    async for batch in discover_domain(client, spec, robots, cache_path, state):
+        await fetch_batch(batch)
         if state.budget_exhausted():
             return
-        if url in state.done:
-            continue
-
-        response = await _get(client, url)
-        if response is None:
-            await state.record(writer, url, None)
-            await asyncio.sleep(spec.crawl_delay)
-            continue
-
-        text = trafilatura.extract(
-            response.text,
-            include_comments=False,
-            include_tables=False,
-            no_fallback=False,
-        )
-        doc = None
-        if text and len(text) >= MIN_ARTICLE_CHARS:
-            doc = Document.create(
-                text=text, source=spec.name, collection_method=MANUAL, url=url
-            )
-        await state.record(writer, url, doc)
-        await asyncio.sleep(spec.crawl_delay)
+    complete_marker.write_text("discovery complete\n", encoding="utf-8")
 
 
 async def run_crawl(
@@ -388,57 +470,20 @@ async def run_crawl(
     headers = {"User-Agent": DEFAULT_USER_AGENT}
     writer = ShardWriter(lang_dir / "raw_manual")
 
+    print(f"[{lang}] resuming with {len(state.done):,} URLs already done", flush=True)
     try:
         async with httpx.AsyncClient(
             headers=headers, timeout=30.0, limits=limits
         ) as client:
-            url_lists = await _discover_all(client, specs, lang_dir)
-            total = sum(len(u) for u in url_lists)
-            print(
-                f"[{lang}] {total:,} URLs known; {len(state.done):,} already done",
-                flush=True,
-            )
+            # One task per domain, each discovering and fetching independently, so a
+            # domain with slow sitemaps cannot stall the others.
             await asyncio.gather(
                 *(
-                    crawl_domain(client, spec, urls, state, writer)
-                    for spec, urls in zip(specs, url_lists)
+                    crawl_domain(client, spec, state, writer, lang_dir)
+                    for spec in specs
                 )
             )
     finally:
         writer.seal()
         state.close()
     return state
-
-
-async def _discover_all(
-    client: httpx.AsyncClient, specs: list[DomainSpec], lang_dir: Path
-) -> list[list[str]]:
-    """Return article URLs per domain, caching each domain's list under ``urls/``.
-
-    Discovery costs one request per sitemap and can take many minutes, so a domain
-    whose URL list already exists on disk is not re-walked. Delete
-    ``<lang_dir>/urls/<domain>.txt`` to force rediscovery -- worth doing periodically
-    for news sites, which publish new articles continuously.
-    """
-    urls_dir = lang_dir / "urls"
-    urls_dir.mkdir(parents=True, exist_ok=True)
-    results: list[list[str]] = []
-
-    for spec in specs:
-        cache = urls_dir / f"{spec.name}.txt"
-        if cache.exists() and cache.stat().st_size > 0:
-            urls = [
-                line.strip()
-                for line in cache.read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            ]
-            print(f"[{spec.name}] {len(urls):,} URLs from cache", flush=True)
-        else:
-            robots = await load_robots(client, spec)
-            print(f"[{spec.name}] crawl_delay={spec.crawl_delay}s, discovering...", flush=True)
-            urls = await discover_domain(client, spec, robots)
-            cache.write_text("\n".join(urls) + "\n", encoding="utf-8")
-            print(f"[{spec.name}] discovered {len(urls):,} article URLs", flush=True)
-        results.append(urls)
-
-    return results
