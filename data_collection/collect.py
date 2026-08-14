@@ -79,8 +79,14 @@ def stage_public(lang: str, target_tokens: int | None) -> None:
     from .common.public import ingest_sangraha
 
     _, manual_target, bytes_per_token = load_sources(lang)
-    # Public portion makes up the remainder of the ~500M-token corpus target.
-    tokens = target_tokens if target_tokens is not None else 500_000_000 - manual_target
+    # Public portion fills the remainder of the corpus target, plus ~15% buffer:
+    # cleaning removes ~1% of raw documents, and the real tokenizer's fertility can
+    # land on either side of the 3.5-bytes/token planning estimate used here, so
+    # stopping exactly at 500M raw risks landing under 500M *real* tokens after the
+    # recount in tokenizer/count_tokens.py. Only the public side is padded, since
+    # padding manual would mean crawling for its own sake past the >=20% requirement.
+    default_target = int((500_000_000 - manual_target) * 1.15)
+    tokens = target_tokens if target_tokens is not None else default_target
     ingest_sangraha(
         lang=lang,
         data_dir=SANGRAHA_DIR[lang],
