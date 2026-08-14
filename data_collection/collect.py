@@ -89,11 +89,79 @@ def stage_public(lang: str, target_tokens: int | None) -> None:
     )
 
 
+def stage_clean(lang: str) -> None:
+    """Normalize, filter and deduplicate a language's raw shards into ``clean/``.
+
+    Idempotent: it is a pure function of the raw shards, so it is safe to re-run as
+    the crawl collects more data.
+    """
+    from .common.clean import clean_corpus
+    from .common.stats import write_json
+
+    root = data_root() / lang
+    stats, hashes = clean_corpus(
+        [root / "raw_manual", root / "raw_public"], root / "clean"
+    )
+    write_json(stats.as_dict(), root / "clean_stats.json")
+    (root / "text_hashes.txt").write_text("\n".join(sorted(hashes)), encoding="utf-8")
+
+    print(
+        f"[{lang}] cleaned {stats.after_dedup:,} of {stats.input_docs:,} documents "
+        f"({stats.output_bytes / 1e6:.0f} MB, ~{stats.output_bytes / 3.5 / 1e6:.0f}M "
+        f"est. tokens)",
+        flush=True,
+    )
+    for method, count in sorted(stats.per_method.items()):
+        print(f"    {method}: {count:,} docs")
+
+
+def stage_split(lang: str) -> None:
+    """Partition the cleaned corpus into train/val/test and write the manifest."""
+    from .common.split import split_corpus
+
+    root = data_root() / lang
+    manifest = split_corpus(
+        clean_dir=root / "clean",
+        out_root=root / "splits",
+        manifest_path=Path(lang) / "data" / "splits.json",
+    )
+    for name, split in manifest["splits"].items():
+        print(f"[{lang}/{name}] {split['docs']:,} docs, {split['bytes'] / 1e6:.1f} MB")
+
+
+def stage_stats(lang: str) -> None:
+    """Compute corpus statistics over the cleaned shards and write JSON."""
+    from .common.stats import compute_corpus_stats, script_variant_counts, write_json
+
+    root = data_root() / lang
+    stats = compute_corpus_stats(lang, [root / "clean"])
+    payload = stats.as_dict()
+    payload["orthographic_variants"] = script_variant_counts([root / "clean"])
+    write_json(payload, root / "corpus_stats.json")
+    write_json(
+        {"lengths": stats.length_histogram_sample}, root / "length_sample.json"
+    )
+    print(
+        f"[{lang}] {stats.docs:,} docs, {stats.chars:,} chars, "
+        f"~{stats.estimated_tokens / 1e6:.0f}M est. tokens, "
+        f"manual~{stats.estimated_manual_fraction:.1%}"
+    )
+
+
+STAGES = {
+    "scrape": lambda lang, target: stage_scrape(lang, target),
+    "public": lambda lang, target: stage_public(lang, target),
+    "clean": lambda lang, target: stage_clean(lang),
+    "split": lambda lang, target: stage_split(lang),
+    "stats": lambda lang, target: stage_stats(lang),
+}
+
+
 def main() -> None:
     """Parse arguments and dispatch to the requested stage."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lang", required=True, choices=LANGUAGES)
-    parser.add_argument("--stage", required=True, choices=("scrape", "public"))
+    parser.add_argument("--stage", required=True, choices=tuple(STAGES))
     parser.add_argument(
         "--target-tokens",
         type=int,
@@ -101,11 +169,7 @@ def main() -> None:
         help="Override the stage's token target from sources_<lang>.yaml.",
     )
     args = parser.parse_args()
-
-    if args.stage == "scrape":
-        stage_scrape(args.lang, args.target_tokens)
-    else:
-        stage_public(args.lang, args.target_tokens)
+    STAGES[args.stage](args.lang, args.target_tokens)
 
 
 if __name__ == "__main__":
