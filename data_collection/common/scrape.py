@@ -37,6 +37,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import re
+import shutil
 import signal
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -159,11 +160,32 @@ class CrawlState:
         self.bytes_collected = 0
         self.docs = 0
         self.stop = False
+        self.disk_paused = False
         self.lock = asyncio.Lock()
 
     def budget_exhausted(self) -> bool:
-        """True once the byte target is met or a stop signal has been received."""
-        return self.stop or self.bytes_collected >= self.target_bytes
+        """True once the byte target is met, a stop signal fires, or disk is low."""
+        return self.stop or self.disk_paused or self.bytes_collected >= self.target_bytes
+
+    def check_disk(self, min_free_bytes: int = 500 * 1024 * 1024) -> None:
+        """Pause the crawl if free disk drops below ``min_free_bytes``.
+
+        Checked from :meth:`record`, which already runs once per completed fetch, so
+        this adds no extra polling loop or latency to the request path. A shard write
+        that overruns free space raises ``OSError`` mid-write and can corrupt the
+        shard; pausing here -- gracefully, via the same stop mechanism as SIGTERM --
+        means the crawl exits cleanly, and re-running the same command picks up
+        exactly where it left off, with no partial shard.
+        """
+        usage = shutil.disk_usage(self.lang_dir)
+        if usage.free < min_free_bytes and not self.disk_paused:
+            self.disk_paused = True
+            print(
+                f"\n[crawl] free disk {usage.free / 1e6:.0f} MB below "
+                f"{min_free_bytes / 1e6:.0f} MB threshold; pausing. "
+                "Free space and re-run to resume from done.txt.",
+                flush=True,
+            )
 
     async def record(self, writer: ShardWriter, url: str, doc: Document | None) -> None:
         """Persist a fetch result, writing the document before marking the URL done.
@@ -181,6 +203,8 @@ class CrawlState:
             self._done_handle.write(url + "\n")
             self._done_handle.flush()
             self.done.add(url)
+            if self.docs % 200 == 0:  # shutil.disk_usage is cheap but not free
+                self.check_disk()
 
     def close(self) -> None:
         """Close the done-log handle."""
