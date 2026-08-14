@@ -10,16 +10,24 @@
 #
 # 2. jansatta.com is the only outlet found exposing a genuine date-partitioned
 #    archive (?yyyy=&mm=&dd=), verified working back to at least 2019 at ~140-165
-#    articles/day. Three years of that is ~165k article URLs, so it carries the bulk
-#    of the Hindi manual corpus.
+#    articles/day. That range now carries the bulk of the Hindi manual corpus.
 #
-# amarujala.com and jagran.com ignore date query parameters and return their static
-# sitemap regardless; livehindustan, aajtak, bhaskar return 404 for /sitemap.xml and
+# amarujala.com was removed 2026-08-14 after inspecting extracted text: 97.1% of
+# 27,364 fetched documents had a raw JSON metadata blob
+# ({"_id":...,"title_hn":...,"category":{...}}) prepended to the body, and 100%
+# had "विज्ञापन" (ad-slot) markers interleaved throughout the article text, not
+# just at the edges -- a template-level trafilatura extraction failure on this
+# site's page structure, not stray boilerplate a filter can safely strip. All
+# 27,364 already-fetched amarujala documents were purged from raw_manual rather
+# than salvaged. jansatta's date range was widened to recover the lost volume.
+#
+# jagran.com ignores date query parameters and returns its static sitemap
+# regardless; livehindustan, aajtak, bhaskar return 404 for /sitemap.xml and
 # hindi.news18.com returns 403, so all are excluded rather than crawled blindly.
 #
 # The resulting manual corpus is jansatta-weighted. This concentration is reported in
-# report/phase1/stats_hindi.md; note the downloaded 75% of the corpus is a broad web
-# crawl, so the corpus as a whole is not single-outlet.
+# report/phase1/stats_hindi.md; note the downloaded majority of the corpus is a broad
+# web crawl (Sangraha), so the corpus as a whole is not single-outlet.
 
 target_tokens: 125_000_000   # ~25% of the 500M target, above the 20% floor
 bytes_per_token: 3.5         # Devanagari planning estimate; recounted after tokenizer
@@ -30,7 +38,7 @@ domains:
     sitemaps:
       - https://www.jansatta.com/sitemap/latest-article-sitemap.xml
     date_sitemap: "https://www.jansatta.com/sitemap.xml?yyyy={yyyy}&mm={mm}&dd={dd}"
-    date_start: "2023-08-01"
+    date_start: "2019-01-01"
     date_end: "2026-08-14"
     max_urls: 200000
 
@@ -46,11 +54,4 @@ domains:
     base_url: https://www.prabhatkhabar.com
     sitemaps:
       - https://www.prabhatkhabar.com/news-sitemap.xml
-    max_urls: 60000
-
-  - name: amarujala.com
-    base_url: https://www.amarujala.com
-    sitemaps:
-      - https://www.amarujala.com/sitemap.xml
-      - https://www.amarujala.com/sitemap/sitemap-index.xml
     max_urls: 60000

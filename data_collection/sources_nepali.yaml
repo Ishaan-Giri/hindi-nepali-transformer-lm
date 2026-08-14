@@ -4,8 +4,15 @@
 # Several major Nepali outlets (Onlinekhabar, Ekantipur, Ratopati, Setopati) publish
 # no usable XML article sitemap -- their /sitemap.xml returns the site's HTML shell,
 # or lists only category/author/tag pages -- so they are excluded rather than crawled
-# blindly. The three retained domains together expose well over 500k article URLs,
+# blindly. The two retained domains together expose well over 400k article URLs,
 # comfortably above the ~220k needed for the manual token floor.
+#
+# hamrakura.com was removed 2026-08-14 after inspecting extracted text: every
+# fetched document (498 total, small because it was capped near its own
+# max_urls) was a stacked list of dozens of unrelated headline fragments with
+# no coherent article body -- trafilatura was extracting a homepage/listing
+# page structure rather than an article, not a template with strippable
+# boilerplate. All 498 already-fetched documents were purged from raw_manual.
 #
 # max_urls caps each domain so no single outlet dominates the corpus and imprints its
 # house style on the model.
@@ -20,7 +27,7 @@ domains:
       - https://annapurnapost.com/sitemap.xml
     # Sitemap index fans out to 1267 paged news sitemaps of 200 URLs each (~253k articles).
     url_pattern: "/story/[0-9]+"
-    max_urls: 150000
+    max_urls: 200000
 
   - name: khabarhub.com
     base_url: https://khabarhub.com
@@ -29,10 +36,4 @@ domains:
     # WordPress core sitemap: 136 nested sitemaps. Restrict to post sitemaps so we do
     # not spend requests enumerating tag, author and category pages.
     sitemap_pattern: "posts-post"
-    max_urls: 150000
-
-  - name: hamrakura.com
-    base_url: https://www.hamrakura.com
-    sitemaps:
-      - https://www.hamrakura.com/sitemap.xml
-    max_urls: 100000
+    max_urls: 200000
