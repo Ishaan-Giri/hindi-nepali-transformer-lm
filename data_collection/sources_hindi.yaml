@@ -1,0 +1,56 @@
+# Hindi (Model H) manual-collection sources.
+#
+# Entry points probed and verified 14 Aug 2026. Two findings shaped this config:
+#
+# 1. Most Hindi outlets publish only a rolling ~48-hour "news sitemap" (jagran 2500
+#    URLs, jansatta latest-article 2000, prabhatkhabar 1400). Together those reach
+#    only ~6k articles at any instant -- far short of the ~105k needed for the manual
+#    token floor. They are kept as supplements and re-discovered periodically by
+#    deleting data/hindi/urls/<domain>.txt, which picks up each day's new articles.
+#
+# 2. jansatta.com is the only outlet found exposing a genuine date-partitioned
+#    archive (?yyyy=&mm=&dd=), verified working back to at least 2019 at ~140-165
+#    articles/day. Three years of that is ~165k article URLs, so it carries the bulk
+#    of the Hindi manual corpus.
+#
+# amarujala.com and jagran.com ignore date query parameters and return their static
+# sitemap regardless; livehindustan, aajtak, bhaskar return 404 for /sitemap.xml and
+# hindi.news18.com returns 403, so all are excluded rather than crawled blindly.
+#
+# The resulting manual corpus is jansatta-weighted. This concentration is reported in
+# report/phase1/stats_hindi.md; note the downloaded 75% of the corpus is a broad web
+# crawl, so the corpus as a whole is not single-outlet.
+
+target_tokens: 125_000_000   # ~25% of the 500M target, above the 20% floor
+bytes_per_token: 3.5         # Devanagari planning estimate; recounted after tokenizer
+
+domains:
+  - name: jansatta.com
+    base_url: https://www.jansatta.com
+    sitemaps:
+      - https://www.jansatta.com/sitemap/latest-article-sitemap.xml
+    date_sitemap: "https://www.jansatta.com/sitemap.xml?yyyy={yyyy}&mm={mm}&dd={dd}"
+    date_start: "2023-08-01"
+    date_end: "2026-08-14"
+    max_urls: 200000
+
+  - name: jagran.com
+    base_url: https://www.jagran.com
+    sitemaps:
+      - https://www.jagran.com/all-news-sitemap.xml
+      - https://www.jagran.com/news-sitemap.xml
+    url_pattern: "\\.html$"
+    max_urls: 60000
+
+  - name: prabhatkhabar.com
+    base_url: https://www.prabhatkhabar.com
+    sitemaps:
+      - https://www.prabhatkhabar.com/news-sitemap.xml
+    max_urls: 60000
+
+  - name: amarujala.com
+    base_url: https://www.amarujala.com
+    sitemaps:
+      - https://www.amarujala.com/sitemap.xml
+      - https://www.amarujala.com/sitemap/sitemap-index.xml
+    max_urls: 60000
