@@ -50,7 +50,7 @@ import httpx
 import trafilatura
 from lxml import etree
 
-from .sources import MANUAL, Document, ShardWriter
+from .sources import MANUAL, Document, ShardWriter, read_documents
 
 #: Identifies the crawler and gives site owners a way to reach us.
 DEFAULT_USER_AGENT = (
@@ -86,6 +86,13 @@ class DomainSpec:
         date_end: Inclusive ``YYYY-MM-DD`` end of the date-archive range.
         url_pattern: Optional regex an article URL must match. Filters out tag and
             category pages that many news sitemaps include alongside articles.
+        exclude_pattern: Optional regex that disqualifies an article URL if it
+            matches. Unlike ``url_pattern`` (an allow-list), this is a bandwidth
+            optimization for a known content genre that the clean-stage script-ratio
+            filter would drop anyway (e.g. bilingual auto-generated widget pages) --
+            skipping it here saves fetching pages that are discarded downstream
+            regardless. The script-ratio filter in ``clean.py`` remains the
+            authoritative correctness check; this only avoids wasted requests.
         sitemap_pattern: Optional regex a *nested* sitemap URL must match before we
             spend a request on it. Sites that publish separate post, tag, and author
             sitemaps can be narrowed to the post ones here.
@@ -102,6 +109,7 @@ class DomainSpec:
     date_start: str | None = None
     date_end: str | None = None
     url_pattern: str | None = None
+    exclude_pattern: str | None = None
     sitemap_pattern: str | None = None
     crawl_delay: float = DEFAULT_CRAWL_DELAY
     max_urls: int = 200_000
@@ -135,15 +143,39 @@ class DomainSpec:
 
 
 class CrawlState:
-    """Tracks fetched URLs and the shared byte budget across concurrent domains."""
+    """Tracks fetched URLs and the shared byte budget across concurrent domains.
 
-    def __init__(self, lang_dir: Path, target_bytes: int) -> None:
+    The byte budget is shared *across manual collectors*, not just within one: the
+    news crawl (this module) and the Wikipedia ingest (:mod:`.wikipedia`) both fill
+    the same manual-collection target and are meant to be run concurrently. Each
+    collector must still write its shards to its own dedicated directory, though --
+    see :data:`count_dirs` below -- two :class:`~.sources.ShardWriter` instances
+    pointed at the same directory concurrently will race on shard-index allocation
+    and silently destroy each other's data when one seals (gzips + deletes) a shard
+    the other still has open. This was found the hard way: an earlier version had
+    both collectors writing into a single shared ``raw_manual/``, and every document
+    the Wikipedia ingest collected for both languages was silently lost this way.
+    """
+
+    def __init__(
+        self,
+        lang_dir: Path,
+        target_bytes: int,
+        count_dirs: list[Path] | None = None,
+    ) -> None:
         """Load prior progress from ``done.txt`` so a restart resumes where it stopped.
 
         Args:
-            lang_dir: Per-language data directory, e.g. ``data/nepali``.
+            lang_dir: Per-language data directory, e.g. ``data/nepali``. ``done.txt``
+                lives here directly and is safely shared across collectors (it is
+                append-only line-oriented text, not subject to the shard-index race).
             target_bytes: Stop crawling once this many UTF-8 bytes of article text
-                have been collected.
+                have been collected, summed across every directory in ``count_dirs``.
+            count_dirs: Directories to sum for seeding/tracking the byte budget --
+                pass every manual collector's own shard directory (e.g. both
+                ``raw_manual_news`` and ``raw_manual_wikipedia``) so the shared target
+                is checked against the true combined total, not just this collector's
+                own output. Defaults to ``[lang_dir / "raw_manual_news"]``.
         """
         self.lang_dir = Path(lang_dir)
         self.lang_dir.mkdir(parents=True, exist_ok=True)
@@ -157,7 +189,17 @@ class CrawlState:
             }
         self._done_handle = self.done_path.open("a", encoding="utf-8")
         self.target_bytes = target_bytes
-        self.bytes_collected = 0
+        self.count_dirs = count_dirs or [self.lang_dir / "raw_manual_news"]
+        # Seed from whatever this language has already collected across every manual
+        # collector's directory, not just from done.txt: done.txt also contains URLs
+        # whose documents were later purged (e.g. a dropped domain -- see
+        # sources_*.yaml), so it overcounts. Without this, every restart forgets prior
+        # sessions' bytes and re-crawls a fresh target_bytes on top of what exists.
+        self.bytes_collected = sum(
+            doc.n_bytes
+            for count_dir in self.count_dirs
+            for doc in read_documents(count_dir)
+        )
         self.docs = 0
         self.stop = False
         self.disk_paused = False
@@ -368,6 +410,7 @@ async def discover_domain(
         queue = [urljoin(spec.base_url, "/sitemap.xml")]
 
     pattern = re.compile(spec.url_pattern) if spec.url_pattern else None
+    exclude = re.compile(spec.exclude_pattern) if spec.exclude_pattern else None
     sm_pattern = re.compile(spec.sitemap_pattern) if spec.sitemap_pattern else None
     seen_sitemaps: set[str] = set()
     seen_urls: set[str] = set()
@@ -406,6 +449,8 @@ async def discover_domain(
                 if url in seen_urls:
                     continue
                 if pattern is not None and not pattern.search(url):
+                    continue
+                if exclude is not None and exclude.search(url):
                     continue
                 if robots is not None and not robots.can_fetch(DEFAULT_USER_AGENT, url):
                     continue
@@ -563,14 +608,19 @@ async def run_crawl(
         lang: Language directory name, ``hindi`` or ``nepali``.
         specs: Domain configurations for this language.
         data_root: Root data directory; shards land in
-            ``<data_root>/<lang>/raw_manual``.
-        target_bytes: Stop once this many UTF-8 bytes of article text are collected.
+            ``<data_root>/<lang>/raw_manual_news`` -- its own directory, separate
+            from the Wikipedia ingest's ``raw_manual_wikipedia``, so the two
+            collectors' :class:`~.sources.ShardWriter` instances never race on the
+            same shard-index namespace when run concurrently (see :class:`CrawlState`).
+        target_bytes: Stop once this many UTF-8 bytes of article text are collected,
+            summed across this collector's output *and* the Wikipedia ingest's.
 
     Returns:
         The final :class:`CrawlState`, carrying document and byte counts.
     """
     lang_dir = Path(data_root) / lang
-    state = CrawlState(lang_dir, target_bytes)
+    count_dirs = [lang_dir / "raw_manual_news", lang_dir / "raw_manual_wikipedia"]
+    state = CrawlState(lang_dir, target_bytes, count_dirs=count_dirs)
 
     loop = asyncio.get_running_loop()
 
@@ -584,7 +634,7 @@ async def run_crawl(
 
     limits = httpx.Limits(max_connections=32, max_keepalive_connections=16)
     headers = {"User-Agent": DEFAULT_USER_AGENT}
-    writer = ShardWriter(lang_dir / "raw_manual")
+    writer = ShardWriter(lang_dir / "raw_manual_news")
 
     print(f"[{lang}] resuming with {len(state.done):,} URLs already done", flush=True)
     try:

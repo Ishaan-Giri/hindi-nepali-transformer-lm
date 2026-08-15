@@ -5,11 +5,13 @@ Stages are run independently so each can be resumed or re-run on its own::
     python -m data_collection.collect --lang nepali --stage scrape
     python -m data_collection.collect --lang hindi  --stage public --target-tokens 375000000
 
-``scrape`` gathers the manually-collected portion of the corpus (>=20% of final
-training tokens, per the assignment); ``public`` streams the downloaded portion from
-AI4Bharat Sangraha. Both write the same :class:`~.common.sources.Document` schema into
-``<data_root>/<lang>/``, which is what makes the required manual-vs-downloaded token
-table a single groupby.
+``scrape`` and ``wikipedia`` both gather the manually-collected portion of the corpus
+(>=20% of final training tokens, per the assignment) -- ``scrape`` from news sitemaps,
+``wikipedia`` from each language's own Wikipedia via the MediaWiki API, which is far
+faster per document and broadens the manual corpus beyond one genre (news). ``public``
+streams the downloaded portion from AI4Bharat Sangraha. All three write the same
+:class:`~.common.sources.Document` schema into ``<data_root>/<lang>/``, which is what
+makes the required manual-vs-downloaded token table a single groupby.
 """
 
 from __future__ import annotations
@@ -29,6 +31,9 @@ LANGUAGES = ("hindi", "nepali")
 #: file tree: using ``data_dir="verified"`` alone streams all 22 languages mixed
 #: together, which would violate the assignment's rule against concatenating corpora.
 SANGRAHA_DIR = {"hindi": "verified/hin", "nepali": "verified/nep"}
+
+#: Wikipedia subdomain code per project language (hi.wikipedia.org, ne.wikipedia.org).
+WIKIPEDIA_LANG_CODE = {"hindi": "hi", "nepali": "ne"}
 
 
 def data_root() -> Path:
@@ -74,6 +79,39 @@ def stage_scrape(lang: str, target_tokens: int | None) -> None:
     )
 
 
+def stage_wikipedia(lang: str, target_tokens: int | None) -> None:
+    """Ingest that language's Wikipedia into the manually-collected portion.
+
+    Resumable: shares the same byte-budget accounting as ``scrape`` (both count
+    ``raw_manual_news`` + ``raw_manual_wikipedia`` together, but write to their own
+    separate directories -- see ``wikipedia.py``'s module docstring for why sharing
+    one directory between concurrent collectors is unsafe), so running this after a
+    partial news crawl tops up toward the same manual-collection target rather than
+    adding to it on top.
+    """
+    from .common.wikipedia import run_wikipedia_ingest
+
+    _, default_target, bytes_per_token = load_sources(lang)
+    tokens = target_tokens if target_tokens is not None else default_target
+    target_bytes = int(tokens * bytes_per_token)
+    api_lang_code = WIKIPEDIA_LANG_CODE[lang]
+    print(
+        f"[{lang}] wikipedia ({api_lang_code}.wikipedia.org) target ~{tokens:,} "
+        f"tokens (~{target_bytes / 1e6:.0f} MB of text, shared with scrape's manual "
+        "budget)",
+        flush=True,
+    )
+    state = asyncio.run(
+        run_wikipedia_ingest(lang, api_lang_code, data_root(), target_bytes)
+    )
+    print(
+        f"[{lang}] wikipedia stopped: {state.docs:,} documents this run, "
+        f"{state.bytes_collected / 1e6:.1f} MB total manual "
+        f"(~{state.bytes_collected / bytes_per_token / 1e6:.1f}M est. tokens)",
+        flush=True,
+    )
+
+
 def stage_public(lang: str, target_tokens: int | None) -> None:
     """Stream the downloaded portion of the corpus from Sangraha."""
     from .common.public import ingest_sangraha
@@ -98,27 +136,45 @@ def stage_public(lang: str, target_tokens: int | None) -> None:
 def stage_clean(lang: str) -> None:
     """Normalize, filter and deduplicate a language's raw shards into ``clean/``.
 
-    Idempotent: it is a pure function of the raw shards, so it is safe to re-run as
-    the crawl collects more data.
+    Safe to re-run as more raw data is collected, *including* after raw_public has
+    been deleted to reclaim disk once folded in: this seeds the dedup hash set from
+    ``text_hashes.txt`` (written at the end of every run), so documents already in
+    ``clean/`` from a prior run are recognized and skipped rather than needing their
+    raw source to still be on disk. Only genuinely new raw content -- whatever
+    currently exists under ``raw_manual_news``/``raw_manual_wikipedia``/
+    ``raw_public`` -- gets appended.
     """
     from .common.clean import clean_corpus
     from .common.stats import write_json
 
     root = data_root() / lang
-    stats, hashes = clean_corpus(
-        [root / "raw_manual", root / "raw_public"], root / "clean"
+    hashes_path = root / "text_hashes.txt"
+    seed_hashes = (
+        set(hashes_path.read_text(encoding="utf-8").splitlines())
+        if hashes_path.exists()
+        else None
     )
+    input_dirs = [
+        d
+        for d in (
+            root / "raw_manual_news",
+            root / "raw_manual_wikipedia",
+            root / "raw_public",
+        )
+        if d.exists()
+    ]
+    stats, hashes = clean_corpus(input_dirs, root / "clean", seed_hashes=seed_hashes)
     write_json(stats.as_dict(), root / "clean_stats.json")
-    (root / "text_hashes.txt").write_text("\n".join(sorted(hashes)), encoding="utf-8")
+    hashes_path.write_text("\n".join(sorted(hashes)), encoding="utf-8")
 
     print(
         f"[{lang}] cleaned {stats.after_dedup:,} of {stats.input_docs:,} documents "
-        f"({stats.output_bytes / 1e6:.0f} MB, ~{stats.output_bytes / 3.5 / 1e6:.0f}M "
-        f"est. tokens)",
+        f"this run ({stats.output_bytes / 1e6:.0f} MB newly added, "
+        f"{len(hashes):,} total documents in clean/ across all runs)",
         flush=True,
     )
     for method, count in sorted(stats.per_method.items()):
-        print(f"    {method}: {count:,} docs")
+        print(f"    {method}: {count:,} docs (this run)")
 
 
 def stage_split(lang: str) -> None:
@@ -156,6 +212,7 @@ def stage_stats(lang: str) -> None:
 
 STAGES = {
     "scrape": lambda lang, target: stage_scrape(lang, target),
+    "wikipedia": lambda lang, target: stage_wikipedia(lang, target),
     "public": lambda lang, target: stage_public(lang, target),
     "clean": lambda lang, target: stage_clean(lang),
     "split": lambda lang, target: stage_split(lang),

@@ -199,21 +199,40 @@ def clean_documents(
 
 
 def clean_corpus(
-    input_dirs: list[Path], out_dir: Path
+    input_dirs: list[Path], out_dir: Path, seed_hashes: set[str] | None = None
 ) -> tuple[FilterStats, set[str]]:
     """Clean every shard directory for one language into a single output directory.
 
+    Incremental by design: passing ``seed_hashes`` (the previous run's returned
+    hash set, persisted as ``text_hashes.txt``) makes this call additive rather than
+    a full rebuild -- new shards are appended to ``out_dir`` (via
+    :class:`~.sources.ShardWriter`'s existing continue-from-next-shard behaviour) and
+    documents already represented in a prior run's hashes are skipped as duplicates
+    rather than re-emitted. This is what makes it safe to delete ``raw_public`` shards
+    after they have been folded into ``clean/`` once: a later call that only supplies
+    the newly-collected increment in ``input_dirs``, seeded with the old hashes, still
+    produces a correct, complete ``clean/`` -- the previously-cleaned content is not
+    lost even though its raw source is gone. Omitting ``seed_hashes`` reprocesses
+    ``input_dirs`` from scratch, appending on top of whatever ``out_dir`` already
+    contains; pass a fresh/empty ``out_dir`` for a true first-time clean.
+
     Args:
         input_dirs: Shard directories to read, e.g. the scraped and downloaded ones.
-        out_dir: Destination for cleaned shards. Replaced if it already exists.
+            On an incremental run this should be *only the newly-collected* shards,
+            not ones already folded into ``out_dir`` in a previous call.
+        out_dir: Destination for cleaned shards. New shards are appended after
+            whatever is already there.
+        seed_hashes: ``text_sha256`` values already represented in ``out_dir`` from
+            a previous run, so cross-run duplicates are caught. ``None`` starts empty.
 
     Returns:
-        ``(stats, hashes)`` where ``hashes`` is the set of emitted ``text_sha256``
-        values, used to prove the two language corpora share no documents.
+        ``(stats, hashes)`` where ``hashes`` is the *complete* set of emitted
+        ``text_sha256`` values (seeded + new), meant to be persisted as
+        ``text_hashes.txt`` and passed back in as ``seed_hashes`` next time.
     """
     out_dir = Path(out_dir)
     stats = FilterStats()
-    seen: set[str] = set()
+    seen: set[str] = set(seed_hashes) if seed_hashes else set()
 
     def stream() -> Iterator[Document]:
         for directory in input_dirs:

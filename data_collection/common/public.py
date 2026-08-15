@@ -23,6 +23,7 @@ and damaging to the tokenizer's vocabulary.
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 from datasets import load_dataset
@@ -31,6 +32,11 @@ from .sources import DOWNLOADED, Document, ShardWriter
 
 #: Progress is checkpointed this often so an interrupted ingest can resume.
 CHECKPOINT_EVERY = 20_000
+
+#: Stop cleanly once free disk drops below this, rather than letting a shard write
+#: fail mid-write with ENOSPC and risk a truncated/corrupted shard (as happened to an
+#: unrelated split run on this same machine). Mirrors scrape.py's CrawlState.check_disk.
+MIN_FREE_BYTES = 800 * 1024 * 1024
 
 
 def _progress_path(out_dir: Path) -> Path:
@@ -131,6 +137,19 @@ def ingest_sangraha(
                 )
             if written >= target_bytes:
                 break
+
+            if consumed % CHECKPOINT_EVERY == 0:
+                free = shutil.disk_usage(out_dir).free
+                if free < MIN_FREE_BYTES:
+                    writer.flush()
+                    _save_progress(out_dir, consumed, written)
+                    print(
+                        f"[{lang}] free disk {free / 1e6:.0f} MB below "
+                        f"{MIN_FREE_BYTES / 1e6:.0f} MB threshold; pausing. "
+                        "Free space and re-run to resume from this checkpoint.",
+                        flush=True,
+                    )
+                    return written
 
         writer.flush()
         _save_progress(out_dir, consumed, written)

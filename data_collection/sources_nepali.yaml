@@ -17,8 +17,14 @@
 # max_urls caps each domain so no single outlet dominates the corpus and imprints its
 # house style on the model.
 
-target_tokens: 125_000_000   # ~25% of the 500M target, above the 20% floor
-bytes_per_token: 3.5         # Devanagari planning estimate; recounted after tokenizer
+# Recalibrated 15 Aug 2026 using Hindi's measured rate as the best current estimate
+# (both Devanagari, similar morphology; Nepali's own tokenizer hasn't been swept yet).
+# Hindi's real count_tokens.py measurement: 1748MB -> 178.68M tokens = ~10.65
+# bytes/real-token, ~3x the original 3.5 guess -- see sources_hindi.yaml for the full
+# explanation. Re-verify against Nepali's own sweep once its corpus is cleaned.
+target_tokens: 110_000_000   # ~21% of 500M -- comfortably above the 20% floor
+bytes_per_token: 10.8         # measured on Hindi; placeholder for Nepali until its
+                               # own tokenizer sweep confirms or corrects this
 
 domains:
   - name: annapurnapost.com

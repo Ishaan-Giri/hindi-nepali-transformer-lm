@@ -1,0 +1,61 @@
+{
+  "hash_rule": "sha256(doc_id) as int % 100; train=0-97, val=98, test=99",
+  "note": "Document-level assignment: no article's text is split across sets. Exact deduplication runs in clean.py before splitting, so duplicates cannot appear on both sides.",
+  "totals": {
+    "docs": 297205,
+    "chars": 686388740,
+    "bytes": 1748027464
+  },
+  "splits": {
+    "train": {
+      "docs": 291251,
+      "chars": 672798959,
+      "bytes": 1713427156,
+      "per_source": {
+        "prabhatkhabar.com": 675,
+        "jagran.com": 2409,
+        "jansatta.com": 62932,
+        "ai4bharat/sangraha": 225235
+      },
+      "per_method": {
+        "manual_scrape": 66016,
+        "downloaded": 225235
+      }
+    },
+    "val": {
+      "docs": 2963,
+      "chars": 6832020,
+      "bytes": 17389965,
+      "per_source": {
+        "jansatta.com": 655,
+        "prabhatkhabar.com": 7,
+        "jagran.com": 24,
+        "ai4bharat/sangraha": 2277
+      },
+      "per_method": {
+        "manual_scrape": 686,
+        "downloaded": 2277
+      }
+    },
+    "test": {
+      "docs": 2991,
+      "chars": 6757761,
+      "bytes": 17210343,
+      "per_source": {
+        "prabhatkhabar.com": 13,
+        "jagran.com": 31,
+        "jansatta.com": 607,
+        "ai4bharat/sangraha": 2340
+      },
+      "per_method": {
+        "manual_scrape": 651,
+        "downloaded": 2340
+      }
+    }
+  },
+  "split_fractions": {
+    "train": 0.9799666896586531,
+    "val": 0.009969549637455628,
+    "test": 0.010063760703891254
+  }
+}
