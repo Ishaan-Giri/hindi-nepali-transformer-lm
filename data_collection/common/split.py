@@ -80,6 +80,14 @@ class SplitStats:
 def split_corpus(clean_dir: Path, out_root: Path, manifest_path: Path) -> dict:
     """Partition a cleaned corpus into train/val/test shards and write the manifest.
 
+    Safe to re-run as ``clean_dir`` grows: every existing split shard is scanned
+    first to collect the ``doc_id``s already written, and ``clean_dir`` documents
+    matching one of those ids are skipped rather than appended a second time. Without
+    this, re-running on a grown ``clean/`` (the normal case once cleaning becomes
+    incremental -- see :func:`~.clean.clean_corpus`) would duplicate every
+    previously-split document, since :class:`~.sources.ShardWriter` only ever
+    appends.
+
     Args:
         clean_dir: Directory of cleaned shards to partition.
         out_root: Destination root; each split gets an ``<out_root>/<split>``
@@ -88,16 +96,26 @@ def split_corpus(clean_dir: Path, out_root: Path, manifest_path: Path) -> dict:
             repository, so it must stay small -- counts only, never text.
 
     Returns:
-        The manifest dictionary that was written.
+        The manifest dictionary that was written. ``totals``/``splits`` cover the
+        *complete* corpus (previously-split documents plus any newly added this run),
+        even though only the new ones were physically written this call.
     """
     out_root = Path(out_root)
     stats = {name: SplitStats() for name in SPLIT_BUCKETS}
+    already_split: set[str] = set()
+    for name in SPLIT_BUCKETS:
+        for doc in read_documents(out_root / name):
+            already_split.add(doc.doc_id)
+            stats[name].add(doc)
+
     writers = {
         name: ShardWriter(out_root / name) for name in SPLIT_BUCKETS
     }
 
     try:
         for doc in read_documents(Path(clean_dir)):
+            if doc.doc_id in already_split:
+                continue
             split = assign_split(doc.doc_id)
             writers[split].write(doc)
             stats[split].add(doc)

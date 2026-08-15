@@ -28,9 +28,27 @@
 # The resulting manual corpus is jansatta-weighted. This concentration is reported in
 # report/phase1/stats_hindi.md; note the downloaded majority of the corpus is a broad
 # web crawl (Sangraha), so the corpus as a whole is not single-outlet.
+#
+# jansatta's "election-result" URLs (auto-generated per-constituency pages, e.g.
+# ".../boko-chaygaon-vidhan-sabha-election-result-..." ) were found 2026-08-14 to be
+# ~50/50 Hindi/English by sampling raw fetched text -- Hindi headline plus English
+# candidate names and result boilerplate. These already get dropped by clean.py's
+# script-ratio filter (measured: ~7% of sampled raw jansatta docs fail it, almost all
+# of this genre), so excluding the URL slug here is a bandwidth optimization, not a
+# correctness fix -- it stops spending the crawl's ~1 req/s budget on pages that would
+# be discarded downstream regardless. clean.py's filter remains authoritative.
 
-target_tokens: 125_000_000   # ~25% of the 500M target, above the 20% floor
-bytes_per_token: 3.5         # Devanagari planning estimate; recounted after tokenizer
+# Recalibrated 15 Aug 2026: the original bytes_per_token=3.5 was a pre-collection
+# planning guess. Once a real tokenizer existed, tokenizer/count_tokens.py measured
+# the true rate on the actual cleaned+split corpus: 1748MB raw-equivalent -> 178.68M
+# real tokens = ~10.65 bytes/real-token, roughly 3x higher than assumed (this Unigram
+# tokenizer is far more compressive than guessed -- see hindi/tokenizer/sweep/
+# sweep_results.json, vocab=24000: chars_per_token=4.11, fertility=1.229 -- common
+# Hindi words mostly collapse to single tokens). Every target below is recomputed from
+# the measured rate (10.8, small margin over 10.65) instead of the old guess.
+target_tokens: 110_000_000   # ~21% of 500M -- comfortably above the 20% floor
+bytes_per_token: 10.8        # measured, see note above; re-verify once the FINAL
+                              # (not sweep) tokenizer is trained on the full sample
 
 domains:
   - name: jansatta.com
@@ -40,6 +58,7 @@ domains:
     date_sitemap: "https://www.jansatta.com/sitemap.xml?yyyy={yyyy}&mm={mm}&dd={dd}"
     date_start: "2019-01-01"
     date_end: "2026-08-14"
+    exclude_pattern: "election-result"
     max_urls: 200000
 
   - name: jagran.com

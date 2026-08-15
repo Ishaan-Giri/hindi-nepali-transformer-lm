@@ -18,9 +18,11 @@ from pathlib import Path
 
 from .sources import read_documents
 
-#: Planning-only conversion for Devanagari text. Accurate to roughly +/-30%; every
-#: reported token figure is recounted with the real tokenizer instead.
-BYTES_PER_TOKEN_ESTIMATE = 3.5
+#: Planning-only conversion for Devanagari text, measured from Hindi's actual trained
+#: tokenizer (tokenizer/count_tokens.py: 1748MB -> 178.68M real tokens), not a guess --
+#: see sources_hindi.yaml for the full derivation. Still only a planning aid: every
+#: reported token figure that matters is recounted with the real tokenizer instead.
+BYTES_PER_TOKEN_ESTIMATE = 10.8
 
 
 @dataclass
