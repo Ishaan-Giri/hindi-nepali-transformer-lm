@@ -188,23 +188,20 @@ Classroom Discussions ("Do we need to upload the entire raw dataset on Google Dr
 or is it sufficient to just add the cleaned [...]?" -- "Add both please"), **both the
 raw and cleaned/split shards need to be uploaded**, not just one.
 
-**These links are not yet filled in -- Drive upload requires interactive Google
-authentication this environment does not have, so it must be done manually before
-submission.** Approximate sizes, for reference:
+**Drive folder (contains both languages' data):**
+https://drive.google.com/drive/u/0/folders/1cjUKE9tFkX_eVUtjJ51smA7TV9zq6yul
+
+Approximate sizes, for reference, to sanity-check the upload is complete:
 
 | Language | Raw manual (news + Wikipedia) | Raw public (Sangraha) | Cleaned | Split (train/val/test) |
 | --- | --- | --- | --- | --- |
 | Hindi | ~386 MB | ~1.3 GB | ~1.2 GB | ~1.2 GB |
 | Nepali | ~323 MB | ~1.3 GB | ~1.4 GB | ~1.4 GB |
 
-- Hindi corpus (raw manual + raw public + cleaned + split): _TODO -- upload
-  `data/hindi/{raw_manual_news,raw_manual_wikipedia,raw_public,clean,splits}/` and add
-  the Drive link here_
-- Nepali corpus (raw manual + raw public + cleaned + split): _TODO -- upload
-  `data/nepali/{raw_manual_news,raw_manual_wikipedia,raw_public,clean,splits}/` and add
-  the Drive link here_
-
-(Set sharing to "anyone with the link can view" so TAs do not need to request access.)
+Before submission, double-check the folder actually contains, per language:
+`raw_manual_news/`, `raw_manual_wikipedia/`, `raw_public/`, `clean/`, and `splits/`
+(the `train/`, `val/`, `test/` shard subdirectories) -- and that link-sharing is set to
+"anyone with the link can view" so TAs do not need to request access.
 
 ## Tests
 
