@@ -5,15 +5,19 @@
 Two independent decoder-only Transformer LMs built from scratch, per the LMA
 Individual Project spec:
 
-| | Language | Tier | Corpus (exact, from trained tokenizer) |
-| --- | --- | --- | --- |
-| **Model H** | Hindi | Higher-resource | 568,859,061 tokens; 21.47% manual |
-| **Model L** | Nepali | Lower-resource (allowed list) | 506,768,977 tokens; 21.98% manual |
+| | Language | Tier | Training tokens (exact) | Total tokens (train+val+test) | Manual |
+| --- | --- | --- | --- | --- | --- |
+| **Model H** | Hindi | Higher-resource | 557,585,036 | 568,859,061 | 21.47% |
+| **Model L** | Nepali | Lower-resource (allowed list) | 496,461,440 | 506,768,977 | 21.98% |
 
-Both corpora clear the assignment's ~500M-token target and the >=20% manual-collection
-floor. No data, tokenizer, vocabulary, or weights are shared between the two models.
-Each language's pipeline lives in its own top-level directory (`hindi/`, `nepali/`)
-plus the shared collection code in `data_collection/`.
+Both corpora meet the assignment's "~500M training tokens" target and clear the
+>=20% manual-collection floor (measured on training tokens, per the assignment's own
+definition). Nepali's training-only count (496.5M) is 0.71% under the round 500M
+figure -- within the assignment's stated "approximately" -- while its *total* corpus
+across all three splits is 506.8M tokens. No data, tokenizer, vocabulary, or weights
+are shared between the two models. Each language's pipeline lives in its own
+top-level directory (`hindi/`, `nepali/`) plus the shared collection code in
+`data_collection/`.
 
 Full per-language statistics, cleaning funnel, tokenizer justification, and figures
 are in [`report/phase1/stats_hindi.md`](report/phase1/stats_hindi.md) and
