@@ -262,7 +262,7 @@ SHA-256 is collected per language and the two sets intersected.
 | Metric | Value |
 | --- | --- |
 | Hindi documents | 990,612 |
-| Nepali documents | 1,392,840 |
+| Nepali documents | 1,427,064 |
 | Documents in both | 0 |
 | Verdict | confirmed disjoint |
 

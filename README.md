@@ -8,16 +8,13 @@ Individual Project spec:
 | | Language | Tier | Training tokens (exact) | Total tokens (train+val+test) | Manual |
 | --- | --- | --- | --- | --- | --- |
 | **Model H** | Hindi | Higher-resource | 557,585,036 | 568,859,061 | 21.47% |
-| **Model L** | Nepali | Lower-resource (allowed list) | 496,461,440 | 506,768,977 | 21.98% |
+| **Model L** | Nepali | Lower-resource (allowed list) | 508,896,387 | 519,449,375 | 21.44% |
 
-Both corpora meet the assignment's "~500M training tokens" target and clear the
+Both corpora exceed the assignment's ~500M training-token target and clear the
 >=20% manual-collection floor (measured on training tokens, per the assignment's own
-definition). Nepali's training-only count (496.5M) is 0.71% under the round 500M
-figure -- within the assignment's stated "approximately" -- while its *total* corpus
-across all three splits is 506.8M tokens. No data, tokenizer, vocabulary, or weights
-are shared between the two models. Each language's pipeline lives in its own
-top-level directory (`hindi/`, `nepali/`) plus the shared collection code in
-`data_collection/`.
+definition). No data, tokenizer, vocabulary, or weights are shared between the two
+models. Each language's pipeline lives in its own top-level directory (`hindi/`,
+`nepali/`) plus the shared collection code in `data_collection/`.
 
 Full per-language statistics, cleaning funnel, tokenizer justification, and figures
 are in [`report/phase1/stats_hindi.md`](report/phase1/stats_hindi.md) and
@@ -194,6 +191,12 @@ raw and cleaned/split shards need to be uploaded**, not just one.
 
 **Drive folder (contains both languages' data):**
 https://drive.google.com/drive/u/0/folders/1cjUKE9tFkX_eVUtjJ51smA7TV9zq6yul
+
+**Re-upload needed:** Nepali's corpus was topped up after this folder was last
+verified (public/Sangraha portion grown to push training tokens from 496.5M to
+508.9M, comfortably over 500M instead of 0.71% under). Nepali's `raw_public/`,
+`clean/`, and `splits/` on Drive are now stale and must be replaced with the current
+`data/nepali/{raw_public,clean,splits}/` before submission. Hindi is unaffected.
 
 Approximate sizes, for reference, to sanity-check the upload is complete:
 

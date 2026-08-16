@@ -8,11 +8,11 @@ top-level `README.md`.
 
 | Metric | Value |
 | --- | --- |
-| Documents (after cleaning) | 1,392,840 |
-| Characters | 2,617,878,614 |
-| Bytes (UTF-8) | 6,975,119,825 |
-| Whitespace words | 405,284,548 |
-| Mean document length | 1880 chars |
+| Documents (after cleaning) | 1,427,064 |
+| Characters | 2,684,166,710 |
+| Bytes (UTF-8) | 7,151,553,314 |
+| Whitespace words | 415,564,512 |
+| Mean document length | 1881 chars |
 
 Token counts are reported in section 5, recounted with this language's own trained
 tokenizer. The byte-based estimate used to steer collection is only accurate to about
@@ -22,13 +22,13 @@ tokenizer. The byte-based estimate used to steer collection is only accurate to 
 
 | Source | Documents | MB | Share of bytes |
 | --- | --- | --- | --- |
-| ai4bharat/sangraha | 1,051,355 | 5385.8 | 77.21% |
-| khabarhub.com | 167,455 | 677.7 | 9.72% |
-| karobardaily.com | 55,839 | 376.0 | 5.39% |
-| dcnepal.com | 67,190 | 301.3 | 4.32% |
-| nepalpress.com | 42,106 | 185.4 | 2.66% |
-| annapurnapost.com | 4,328 | 27.1 | 0.39% |
-| ne.wikipedia.org | 4,567 | 21.8 | 0.31% |
+| ai4bharat/sangraha | 1,085,579 | 5562.2 | 77.78% |
+| khabarhub.com | 167,455 | 677.7 | 9.48% |
+| karobardaily.com | 55,839 | 376.0 | 5.26% |
+| dcnepal.com | 67,190 | 301.3 | 4.21% |
+| nepalpress.com | 42,106 | 185.4 | 2.59% |
+| annapurnapost.com | 4,328 | 27.1 | 0.38% |
+| ne.wikipedia.org | 4,567 | 21.8 | 0.30% |
 
 ### 1.2 Cleaning steps
 
@@ -62,13 +62,13 @@ memory:
 
 | Stage | Documents remaining | Removed | What this removes |
 | --- | --- | --- | --- |
-| Collected | 1,409,488 | - | raw scraped + downloaded documents |
-| Non-empty after NFC | 1,409,488 | 0 | documents that normalize to nothing |
-| Length >= 200 chars | 1,408,309 | 1,179 | navigation chrome, captions, truncated pages |
-| Devanagari ratio >= 0.70, Latin <= 0.15 | 1,397,087 | 11,222 | wrong-language and English-heavy pages |
-| Exact dedup on text_sha256 | 1,392,840 | 4,247 | duplicates, including ones created by normalization |
+| Collected | 1,444,002 | - | raw scraped + downloaded documents |
+| Non-empty after NFC | 1,444,002 | 0 | documents that normalize to nothing |
+| Length >= 200 chars | 1,442,779 | 1,223 | navigation chrome, captions, truncated pages |
+| Devanagari ratio >= 0.70, Latin <= 0.15 | 1,431,314 | 11,465 | wrong-language and English-heavy pages |
+| Exact dedup on text_sha256 | 1,427,064 | 4,250 | duplicates, including ones created by normalization |
 
-Overall 98.82% of collected documents survive cleaning.
+Overall 98.83% of collected documents survive cleaning.
 
 ## 2. Manual vs downloaded split
 
@@ -77,12 +77,12 @@ because the assignment defines the requirement as a fraction of final training t
 
 | Collection method | Documents | Training tokens | Share |
 | --- | --- | --- | --- |
-| Manual (own scraping) | 334,499 | 109,113,182 | 21.98% |
-| Downloaded (AI4Bharat Sangraha) | 1,030,137 | 387,348,258 | 78.02% |
-| **Total** | 1,364,636 | **496,461,440** | 100.00% |
+| Manual (own scraping) | 334,499 | 109,122,915 | 21.44% |
+| Downloaded (AI4Bharat Sangraha) | 1,063,677 | 399,773,472 | 78.56% |
+| **Total** | 1,398,176 | **508,896,387** | 100.00% |
 
 Requirement: at least 20% of training tokens from manual collection.
-This corpus is at **21.98%** -- MEETS the requirement.
+This corpus is at **21.44%** -- MEETS the requirement.
 
 The manual portion was collected by our own sitemap-driven crawler
 (`data_collection/common/scrape.py`), which enumerates article URLs from each outlet's
@@ -93,9 +93,9 @@ downloaded portion is AI4Bharat Sangraha, streamed one language subset at a time
 
 | Split | Documents | Share | MB |
 | --- | --- | --- | --- |
-| train | 1,364,636 | 97.98% | 6833.1 |
-| val | 14,204 | 1.02% | 72.0 |
-| test | 14,000 | 1.01% | 70.1 |
+| train | 1,398,176 | 97.98% | 7006.0 |
+| val | 14,545 | 1.02% | 73.8 |
+| test | 14,343 | 1.01% | 71.7 |
 
 Assignment rule: `sha256(doc_id) as int % 100; train=0-97, val=98, test=99`
 
@@ -134,12 +134,12 @@ Measured on the **held-out validation split**, never on training text:
 
 | Vocab size | Fertility (tok/word) | Chars per token | Byte-fallback rate | Embedding params (d=384) |
 | --- | --- | --- | --- | --- |
-| 8,000 | 1.4700 | 4.3371 | 0.002595 | 3.07M |
-| 16,000 | 1.3202 | 4.8293 | 0.002889 | 6.14M |
-| 24,000 | 1.2613 | 5.0550 | 0.003024 | 9.22M |
-| 32,000 | 1.2248 | 5.2054 | 0.003114 | 12.29M |
-| 48,000 **(chosen)** | 1.1857 | 5.3771 | 0.003217 | 18.43M |
-| 64,000 | 1.1645 | 5.4752 | 0.003276 | 24.58M |
+| 8,000 | 1.4691 | 4.3399 | 0.002677 | 3.07M |
+| 16,000 | 1.3213 | 4.8254 | 0.002977 | 6.14M |
+| 24,000 | 1.2614 | 5.0546 | 0.003118 | 9.22M |
+| 32,000 | 1.2255 | 5.2024 | 0.003209 | 12.29M |
+| 48,000 **(chosen)** | 1.1859 | 5.3761 | 0.003316 | 18.43M |
+| 64,000 | 1.1644 | 5.4752 | 0.003377 | 24.58M |
 
 Fertility falls monotonically with vocabulary size, so the minimum is always the
 largest vocabulary -- which is why the minimum is the wrong thing to pick. At a ~25M
@@ -156,18 +156,18 @@ shipped tokenizer is exactly zero and reporting it alone would be misleading. Th
 honest measure of coverage failure is the byte-fallback *trigger* rate, reported in the
 table above.
 
-A no-byte-fallback model at vocab 32,000 gives a genuine UNK rate of **0.001483** (0.15% of tokens).
+A no-byte-fallback model at vocab 32,000 gives a genuine UNK rate of **0.001531** (0.15% of tokens).
 
 ### 4.4 Token-frequency statistics
 
 | Metric | Value |
 | --- | --- |
 | Vocabulary size | 48,000 |
-| Distinct tokens observed | 47,634 |
+| Distinct tokens observed | 47,637 |
 | Vocabulary coverage | 99.24% |
-| Hapax legomena (seen once) | 217 |
-| Average characters per token | 5.1751 |
-| Fertility on validation | 1.2488 |
+| Hapax legomena (seen once) | 212 |
+| Average characters per token | 5.1765 |
+| Fertility on validation | 1.2485 |
 
 Most frequent tokens:
 
@@ -175,29 +175,29 @@ Most frequent tokens:
 | --- | --- | --- |
 | 1 | `▁।` | 610,288 |
 | 2 | `<0x0A>` | 388,577 |
-| 3 | `,` | 304,811 |
-| 4 | `▁छ` | 246,506 |
-| 5 | `▁र` | 206,283 |
-| 6 | `को` | 137,515 |
+| 3 | `,` | 304,802 |
+| 4 | `▁छ` | 246,585 |
+| 5 | `▁र` | 206,239 |
+| 6 | `को` | 137,381 |
 | 7 | `।` | 126,623 |
 | 8 | `▁पनि` | 106,764 |
-| 9 | `मा` | 104,700 |
-| 10 | `का` | 94,640 |
+| 9 | `मा` | 105,166 |
+| 10 | `का` | 95,979 |
 | 11 | `▁भएको` | 93,098 |
-| 12 | `ले` | 91,759 |
+| 12 | `ले` | 91,892 |
 | 13 | `▁छन्` | 90,672 |
 | 14 | `▁गरेको` | 74,759 |
-| 15 | `▁लागि` | 67,643 |
-| 16 | `–` | 63,647 |
-| 17 | `▁भने` | 61,895 |
+| 15 | `▁लागि` | 67,647 |
+| 16 | `–` | 63,646 |
+| 17 | `▁भने` | 61,893 |
 | 18 | `▁तथा` | 60,615 |
-| 19 | `▁हो` | 59,330 |
-| 20 | `▁गर्ने` | 56,122 |
-| 21 | `लाई` | 54,358 |
-| 22 | `▁गर्न` | 52,470 |
+| 19 | `▁हो` | 59,338 |
+| 20 | `▁गर्ने` | 56,091 |
+| 21 | `लाई` | 54,445 |
+| 22 | `▁गर्न` | 52,476 |
 | 23 | `▁थियो` | 50,621 |
 | 24 | `▁‘` | 47,530 |
-| 25 | `▁एक` | 40,276 |
+| 25 | `▁एक` | 40,314 |
 
 ### 4.5 Worked tokenization examples
 
@@ -230,9 +230,9 @@ tokenizer on the text it was trained for.
 
 > आवश्यकता भन्दा धेरै सुत्दा मुटुका बिरामीका साथ समयभन्दा पहिला मृत्यु हुने खतरा बढ्ने गरेको छ ।
 >
-> `▁आवश्यकता` `▁भन्दा` `▁धेरै` `▁सुत्दा` `▁मुटुका` `▁बिरामीका` `▁साथ` `▁समयभन्दा` `▁पहिला` `▁मृत्यु` `▁हुने` `▁खतरा` `▁बढ्ने` `▁गरेको` `▁छ` `▁।`
+> `▁आवश्यकता` `▁भन्दा` `▁धेरै` `▁सुत्दा` `▁मुटु` `का` `▁बिरामीका` `▁साथ` `▁समयभन्दा` `▁पहिला` `▁मृत्यु` `▁हुने` `▁खतरा` `▁बढ्ने` `▁गरेको` `▁छ` `▁।`
 >
-> 16 tokens / 16 words = 1.00 fertility
+> 17 tokens / 16 words = 1.06 fertility
 
 > क्यान्सर विश्व क्यान्सर डे मनाउनुको मुख्य उद्देश्य जनचेतना जगाउने, रोकथाम गर्ने र औषधि उपचार गर्ने हो ।
 >
@@ -262,7 +262,7 @@ SHA-256 is collected per language and the two sets intersected.
 | Metric | Value |
 | --- | --- |
 | Hindi documents | 990,612 |
-| Nepali documents | 1,392,840 |
+| Nepali documents | 1,427,064 |
 | Documents in both | 0 |
 | Verdict | confirmed disjoint |
 
