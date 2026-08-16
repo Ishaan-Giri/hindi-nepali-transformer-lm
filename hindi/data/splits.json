@@ -2,60 +2,69 @@
   "hash_rule": "sha256(doc_id) as int % 100; train=0-97, val=98, test=99",
   "note": "Document-level assignment: no article's text is split across sets. Exact deduplication runs in clean.py before splitting, so duplicates cannot appear on both sides.",
   "totals": {
-    "docs": 297205,
-    "chars": 686388740,
-    "bytes": 1748027464
+    "docs": 990612,
+    "chars": 2236216558,
+    "bytes": 5693546972
   },
   "splits": {
     "train": {
-      "docs": 291251,
-      "chars": 672798959,
-      "bytes": 1713427156,
+      "docs": 970901,
+      "chars": 2191834160,
+      "bytes": 5580537780,
       "per_source": {
         "prabhatkhabar.com": 675,
         "jagran.com": 2409,
-        "jansatta.com": 62932,
-        "ai4bharat/sangraha": 225235
+        "jansatta.com": 114680,
+        "ai4bharat/sangraha": 782853,
+        "patrika.com": 23510,
+        "asianetnews.com": 11934,
+        "hi.wikipedia.org": 34840
       },
       "per_method": {
-        "manual_scrape": 66016,
-        "downloaded": 225235
+        "manual_scrape": 188048,
+        "downloaded": 782853
       }
     },
     "val": {
-      "docs": 2963,
-      "chars": 6832020,
-      "bytes": 17389965,
+      "docs": 9792,
+      "chars": 22184959,
+      "bytes": 56484111,
       "per_source": {
-        "jansatta.com": 655,
+        "jansatta.com": 1210,
         "prabhatkhabar.com": 7,
         "jagran.com": 24,
-        "ai4bharat/sangraha": 2277
+        "ai4bharat/sangraha": 7839,
+        "patrika.com": 243,
+        "asianetnews.com": 123,
+        "hi.wikipedia.org": 346
       },
       "per_method": {
-        "manual_scrape": 686,
-        "downloaded": 2277
+        "manual_scrape": 1953,
+        "downloaded": 7839
       }
     },
     "test": {
-      "docs": 2991,
-      "chars": 6757761,
-      "bytes": 17210343,
+      "docs": 9919,
+      "chars": 22197439,
+      "bytes": 56525081,
       "per_source": {
         "prabhatkhabar.com": 13,
         "jagran.com": 31,
-        "jansatta.com": 607,
-        "ai4bharat/sangraha": 2340
+        "jansatta.com": 1125,
+        "ai4bharat/sangraha": 8060,
+        "patrika.com": 226,
+        "asianetnews.com": 121,
+        "hi.wikipedia.org": 343
       },
       "per_method": {
-        "manual_scrape": 651,
-        "downloaded": 2340
+        "manual_scrape": 1859,
+        "downloaded": 8060
       }
     }
   },
   "split_fractions": {
-    "train": 0.9799666896586531,
-    "val": 0.009969549637455628,
-    "test": 0.010063760703891254
+    "train": 0.9801021994484218,
+    "val": 0.00988479848820729,
+    "test": 0.010013002063370927
   }
 }

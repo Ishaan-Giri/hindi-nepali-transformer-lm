@@ -59,10 +59,15 @@ ENUMERATE_BATCH = 500
 
 #: Extraction requests in flight at once. Each fetches exactly one article (see module
 #: docstring), so total throughput is roughly CONCURRENCY / (latency + REQUEST_DELAY).
-#: Lowered from 5 after hitting a real HTTP 429 from Wikimedia: this collector runs as
-#: two simultaneous processes (Hindi + Nepali), so the *combined* rate is what matters,
-#: and 5 workers/language at the old delay pushed close to ~40 req/s aggregate.
-CONCURRENCY = 2
+#: Lowered from 5 to 2 after hitting a real HTTP 429 from Wikimedia while both Hindi
+#: and Nepali ran simultaneously (combined ~40 req/s aggregate at the old delay).
+#: Raised to 3 on 15 Aug once Nepali wikipedia finished (exhausted its entire
+#: allpages list -- ne.wikipedia.org is small enough to fully enumerate), leaving only
+#: one process hitting Wikimedia. Raised to 5 later the same day after 3 ran cleanly
+#: for an extended stretch with no 429s -- back at the original pre-429 value, but now
+#: with only one language process running instead of two, so aggregate load is still
+#: below what triggered the original rate-limit. Re-lower if a 429 shows up again.
+CONCURRENCY = 5
 
 #: Seconds each worker sleeps between its own requests. Combined with CONCURRENCY and
 #: running as two simultaneous per-language processes, keeps aggregate load

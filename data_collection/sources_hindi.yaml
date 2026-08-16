@@ -46,7 +46,24 @@
 # sweep_results.json, vocab=24000: chars_per_token=4.11, fertility=1.229 -- common
 # Hindi words mostly collapse to single tokens). Every target below is recomputed from
 # the measured rate (10.8, small margin over 10.65) instead of the old guess.
-target_tokens: 110_000_000   # ~21% of 500M -- comfortably above the 20% floor
+# Raised again 16 Aug 2026: the real clean_corpus run on the full collected corpus
+# (960,227 docs post-dedup) measured manual surviving cleaning at only 78.0% while
+# public/downloaded survives at 91.4% -- public has proportionally fewer near-dupes
+# to strip. That asymmetry pulled the *post-clean* manual fraction down to 18.5%,
+# under the 20% floor, even though the raw collected manual bytes looked comfortable
+# (~21%) before cleaning. This is the opposite of what an earlier, much smaller test
+# corpus showed, so that direction can't be assumed. Target recomputed from the two
+# measured survival rates so it reaches a real 25% post-clean margin instead of
+# scraping to a raw-byte number that dedup then erodes back under the floor.
+#
+# Lowered 16 Aug 2026 (same day, later): 190M was sized for a 25% margin, more than
+# needed and pushing total corpus size (manual + already-complete public) well past
+# the assignment's ~500M-token target for no extra credit -- total was already at
+# ~508.6M post-clean *before* this crawl's continued growth. Resolved for a smaller,
+# still-real 22% post-clean margin instead: target_manual_raw = (0.22/0.78) *
+# (public_raw=4895.7MB * public_survival=0.914) / manual_survival=0.780 ~= 1618MB.
+target_tokens: 150_000_000   # -> ~1620MB raw manual; solved for ~22% post-clean
+                              # manual fraction using measured 78%/91.4% survival
 bytes_per_token: 10.8        # measured, see note above; re-verify once the FINAL
                               # (not sweep) tokenizer is trained on the full sample
 
@@ -74,3 +91,30 @@ domains:
     sitemaps:
       - https://www.prabhatkhabar.com/news-sitemap.xml
     max_urls: 60000
+
+  # Added 15 Aug 2026 to raise combined throughput: jansatta/jagran/prabhatkhabar
+  # were mostly exhausted or capped to small rolling sitemaps, so most of the crawl's
+  # request budget was going to a single domain. patrika.com exposes a genuine
+  # date-partitioned sitemap (google-sitemap-YYYY-MM-DD.xml, 93+ days deep and
+  # growing) verified working, with clean trafilatura extraction on a sample article.
+  - name: patrika.com
+    base_url: https://www.patrika.com
+    date_sitemap: "https://www.patrika.com/date/google-sitemap-{yyyy}-{mm}-{dd}.xml"
+    date_start: "2025-06-01"
+    date_end: "2026-08-15"
+    max_urls: 200000
+
+  # Added 16 Aug 2026 alongside the target_tokens raise above: with wikipedia's
+  # source now fully exhausted (hi.wikipedia.org allpages walked to completion),
+  # all further manual growth has to come from the news crawl, so a fifth domain
+  # was added for throughput. hindi.asianetnews.com exposes monthly sitemap-index
+  # entries named *.xml.gz but actually serving plain XML (not gzip-compressed
+  # despite the extension) -- verified this doesn't break _parse_sitemap, which
+  # detects real gzip by magic bytes (\x1f\x8b) rather than trusting the URL
+  # extension. 86 months of archive found (~7 years), ~5.8k URLs in a single
+  # recent month alone. Verified clean trafilatura extraction on a sample article.
+  - name: asianetnews.com
+    base_url: https://hindi.asianetnews.com
+    sitemaps:
+      - https://hindi.asianetnews.com/sitemap.xml
+    max_urls: 200000

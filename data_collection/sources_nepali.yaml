@@ -22,7 +22,35 @@
 # Hindi's real count_tokens.py measurement: 1748MB -> 178.68M tokens = ~10.65
 # bytes/real-token, ~3x the original 3.5 guess -- see sources_hindi.yaml for the full
 # explanation. Re-verify against Nepali's own sweep once its corpus is cleaned.
-target_tokens: 110_000_000   # ~21% of 500M -- comfortably above the 20% floor
+#
+# Raised again 15 Aug 2026 (later same day): with the original 110M target, actual
+# collected raw_public (measured directly from the shards, not du -sh which reports
+# compressed on-disk size) came in at 4860 MB -- larger relative to the manual target
+# than planned, which would land the *raw* manual fraction at ~19.7% once the crawl
+# hit its old target: under the 20% floor, with no margin for whatever clean_corpus's
+# dedup does to the ratio. At the time, Hindi's post-clean history was read as
+# suggesting manual fraction rises after cleaning -- WRONG, corrected below.
+#
+# Raised a third time 16 Aug 2026: Hindi's real clean_corpus run (960,227 docs
+# post-dedup) measured the actual survival rates and disproved the assumption above
+# -- manual survives cleaning at only 78.0% while public/downloaded survives at
+# 91.4% (public has proportionally fewer near-duplicates to strip), so post-clean
+# manual fraction *drops* relative to raw, not rises. Hindi's own raw ~21% collapsed
+# to a post-clean 18.5%, under the floor. Nepali's own survival rates aren't measured
+# yet (no clean run on Nepali's corpus so far), so Hindi's rates are used as the best
+# available proxy -- same script family, similar content mix. Target recomputed to
+# solve for ~25% post-clean manual fraction under that proxy, same target as Hindi's
+# corrected value; see sources_hindi.yaml for the full survival-rate math.
+# Lowered 16 Aug 2026 (same day, later): 190M was sized for a 25% margin, more than
+# needed and pushing total corpus size past the ~500M-token assignment target for no
+# extra credit (Hindi's own total was already ~508.6M post-clean before further
+# growth). Resolved for a smaller, still-real 22% post-clean margin instead, same
+# formula as sources_hindi.yaml: target_manual_raw = (0.22/0.78) *
+# (public_raw=4860.3MB * public_survival=0.914) / manual_survival=0.780 ~= 1606MB.
+target_tokens: 150_000_000   # -> ~1620MB raw manual; solved for ~22% post-clean
+                               # manual fraction using Hindi's measured 78%/91.4%
+                               # survival rates as a proxy (re-verify once Nepali's
+                               # own clean_corpus run gives real numbers)
 bytes_per_token: 10.8         # measured on Hindi; placeholder for Nepali until its
                                # own tokenizer sweep confirms or corrects this
 
@@ -42,4 +70,46 @@ domains:
     # WordPress core sitemap: 136 nested sitemaps. Restrict to post sitemaps so we do
     # not spend requests enumerating tag, author and category pages.
     sitemap_pattern: "posts-post"
+    max_urls: 200000
+
+  # Added 15 Aug 2026 to raise combined throughput: annapurnapost was already at its
+  # discovery-complete marker with a small cached URL list, so most of the crawl's
+  # budget was going to khabarhub alone. nepalpress.com is a second genuine WordPress
+  # core sitemap (wp-sitemap-posts-post-N.xml, 85 pages, articles back to Dec 2020),
+  # verified working with clean trafilatura extraction on a sample article. Same
+  # sitemap_pattern restriction as khabarhub to skip tag/author/category sitemaps.
+  - name: nepalpress.com
+    base_url: https://www.nepalpress.com
+    sitemaps:
+      - https://www.nepalpress.com/wp-sitemap.xml
+    sitemap_pattern: "posts-post"
+    max_urls: 200000
+
+  # Added 15 Aug 2026, second speedup pass: Nepali's crawl remained the slowest of
+  # the three collection jobs even after nepalpress, so two more domains were probed.
+  # Other candidates tried this pass and rejected: setopati.com, thahakhabar.com,
+  # baahrakhari.com (same category/author/tag-only sitemap template already excluded
+  # for other outlets above -- no post-level sitemap); ratopati.com (sitemap.xml
+  # redirects to the homepage); saptahik.com.np (sitemap.xml returns the HTML shell).
+  # ne.wikisource.org / ne.wikinews.org do not exist as independent projects (redirect
+  # to a merged multilingual page); ne.wikibooks.org exists but has only 80 articles
+  # (~562k words total via siprop=statistics) -- too small to be worth a second manual
+  # collection method on top of the news crawl.
+  #
+  # dcnepal.com: genuine WordPress core sitemap (wp-sitemap-posts-post-N.xml, 115
+  # pages), verified working, clean trafilatura extraction on a sample article.
+  - name: dcnepal.com
+    base_url: https://www.dcnepal.com
+    sitemaps:
+      - https://www.dcnepal.com/wp-sitemap.xml
+    sitemap_pattern: "posts-post"
+    max_urls: 200000
+
+  # karobardaily.com: Yoast-style sitemap index (post-sitemap1..399.xml), verified
+  # working, clean trafilatura extraction. Business/finance-focused, which also adds
+  # topic diversity beyond the three general-news outlets above.
+  - name: karobardaily.com
+    base_url: https://www.karobardaily.com
+    sitemaps:
+      - https://www.karobardaily.com/sitemap_index.xml
     max_urls: 200000
