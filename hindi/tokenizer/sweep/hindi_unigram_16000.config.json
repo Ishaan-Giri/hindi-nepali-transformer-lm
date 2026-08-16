@@ -1,9 +1,0 @@
-{
-  "lang": "hindi",
-  "vocab_size": 16000,
-  "input_sentence_size": 2000000,
-  "byte_fallback": true,
-  "model_type": "unigram",
-  "character_coverage": 0.9995,
-  "input": "data/hindi/sweep_train.txt"
-}

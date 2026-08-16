@@ -1,0 +1,70 @@
+{
+  "hash_rule": "sha256(doc_id) as int % 100; train=0-97, val=98, test=99",
+  "note": "Document-level assignment: no article's text is split across sets. Exact deduplication runs in clean.py before splitting, so duplicates cannot appear on both sides.",
+  "totals": {
+    "docs": 1392840,
+    "chars": 2617878614,
+    "bytes": 6975119825
+  },
+  "splits": {
+    "train": {
+      "docs": 1364636,
+      "chars": 2564565465,
+      "bytes": 6833050417,
+      "per_source": {
+        "annapurnapost.com": 4249,
+        "khabarhub.com": 164017,
+        "nepalpress.com": 41232,
+        "dcnepal.com": 65852,
+        "karobardaily.com": 54677,
+        "ne.wikipedia.org": 4472,
+        "ai4bharat/sangraha": 1030137
+      },
+      "per_method": {
+        "manual_scrape": 334499,
+        "downloaded": 1030137
+      }
+    },
+    "val": {
+      "docs": 14204,
+      "chars": 27005873,
+      "bytes": 71989812,
+      "per_source": {
+        "khabarhub.com": 1723,
+        "annapurnapost.com": 39,
+        "nepalpress.com": 466,
+        "karobardaily.com": 590,
+        "dcnepal.com": 644,
+        "ne.wikipedia.org": 42,
+        "ai4bharat/sangraha": 10700
+      },
+      "per_method": {
+        "manual_scrape": 3504,
+        "downloaded": 10700
+      }
+    },
+    "test": {
+      "docs": 14000,
+      "chars": 26307276,
+      "bytes": 70079596,
+      "per_source": {
+        "khabarhub.com": 1715,
+        "annapurnapost.com": 40,
+        "nepalpress.com": 408,
+        "karobardaily.com": 572,
+        "dcnepal.com": 694,
+        "ne.wikipedia.org": 53,
+        "ai4bharat/sangraha": 10518
+      },
+      "per_method": {
+        "manual_scrape": 3482,
+        "downloaded": 10518
+      }
+    }
+  },
+  "split_fractions": {
+    "train": 0.9797507251371299,
+    "val": 0.010197869101978691,
+    "test": 0.010051405760891417
+  }
+}

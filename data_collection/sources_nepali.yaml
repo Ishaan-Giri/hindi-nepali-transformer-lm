@@ -47,12 +47,26 @@
 # growth). Resolved for a smaller, still-real 22% post-clean margin instead, same
 # formula as sources_hindi.yaml: target_manual_raw = (0.22/0.78) *
 # (public_raw=4860.3MB * public_survival=0.914) / manual_survival=0.780 ~= 1606MB.
-target_tokens: 150_000_000   # -> ~1620MB raw manual; solved for ~22% post-clean
-                               # manual fraction using Hindi's measured 78%/91.4%
-                               # survival rates as a proxy (re-verify once Nepali's
-                               # own clean_corpus run gives real numbers)
-bytes_per_token: 10.8         # measured on Hindi; placeholder for Nepali until its
-                               # own tokenizer sweep confirms or corrects this
+#
+# Corrected 16 Aug 2026, after Nepali's own final tokenizer (vocab=48,000, trained on
+# the full clean+split corpus) gave a real, exact recount instead of an estimate:
+# 453.93M train tokens against 6253.4MB of train bytes, i.e. 13.78 bytes/real-token --
+# 28% higher than the 10.8 Hindi-borrowed placeholder used below, which is why total
+# corpus landed at 463.33M exact tokens, ~7% under the 500M target.
+# This target_tokens value (manual) itself did NOT need raising: an earlier attempt
+# to raise it was based on a units bug (summing raw Python string length as "bytes"
+# instead of the recorded n_bytes field -- Devanagari is 3 bytes/char in UTF-8, so
+# that undercounted raw manual by ~2.65x). The real figure is 1620.1MB raw manual,
+# i.e. already at the 150M-token target below -- confirmed by clean_stats.json
+# (manual survives cleaning at 98.5%, nowhere near Hindi's 78% survival rate that an
+# earlier note here wrongly used as a proxy). The public/downloaded side is what's
+# short; see sources_public target in collect.py's stage_public, which derives its
+# own target from this file's target_tokens and needs raising separately.
+target_tokens: 150_000_000   # -> ~1620MB raw manual; already met, confirmed exact
+                               # via clean_stats.json's 98.5% manual survival rate
+bytes_per_token: 13.78         # measured directly on Nepali's final tokenizer
+                               # recount (453.93M tokens / 6253.4MB train bytes);
+                               # supersedes the earlier Hindi-borrowed 10.8 placeholder
 
 domains:
   - name: annapurnapost.com
