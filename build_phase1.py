@@ -64,9 +64,16 @@ def stage_clean_split(lang: str) -> dict:
     """
     root = data_root() / lang
     print(f"\n=== [{lang}] clean ===", flush=True)
-    filters, hashes = clean_corpus(
-        [root / "raw_manual", root / "raw_public"], root / "clean"
-    )
+    input_dirs = [
+        d
+        for d in (
+            root / "raw_manual_news",
+            root / "raw_manual_wikipedia",
+            root / "raw_public",
+        )
+        if d.exists()
+    ]
+    filters, hashes = clean_corpus(input_dirs, root / "clean")
     write_json(filters.as_dict(), root / "clean_stats.json")
     (root / "text_hashes.txt").write_text("\n".join(sorted(hashes)), encoding="utf-8")
     print(
