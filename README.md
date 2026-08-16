@@ -5,14 +5,19 @@
 Two independent decoder-only Transformer LMs built from scratch, per the LMA
 Individual Project spec:
 
-| | Language | Tier | Corpus |
+| | Language | Tier | Corpus (exact, from trained tokenizer) |
 | --- | --- | --- | --- |
-| **Model H** | Hindi | Higher-resource | Own dataset, target ~500M tokens, >=20% manual |
-| **Model L** | Nepali | Lower-resource (allowed list) | Own dataset, target ~500M tokens, >=20% manual |
+| **Model H** | Hindi | Higher-resource | 568,859,061 tokens; 21.47% manual |
+| **Model L** | Nepali | Lower-resource (allowed list) | 506,768,977 tokens; 21.98% manual |
 
-No data, tokenizer, vocabulary, or weights are shared between the two models. Each
-language's pipeline lives in its own top-level directory (`hindi/`, `nepali/`) plus the
-shared collection code in `data_collection/`.
+Both corpora clear the assignment's ~500M-token target and the >=20% manual-collection
+floor. No data, tokenizer, vocabulary, or weights are shared between the two models.
+Each language's pipeline lives in its own top-level directory (`hindi/`, `nepali/`)
+plus the shared collection code in `data_collection/`.
+
+Full per-language statistics, cleaning funnel, tokenizer justification, and figures
+are in [`report/phase1/stats_hindi.md`](report/phase1/stats_hindi.md) and
+[`report/phase1/stats_nepali.md`](report/phase1/stats_nepali.md).
 
 ## Repository layout
 
@@ -34,7 +39,7 @@ hindi/                         # Hindi-specific artifacts
 nepali/                        # mirror of hindi/, for Nepali
 report/phase1/                 # stats_hindi.md, stats_nepali.md, plots/*.png
 data/                          # NOT committed (.gitignore) -- raw/clean/split shards,
-                                #   crawl state (done.txt, urls/), HF streaming cache
+                                #   HF streaming cache. See Drive links below.
 logs/                          # NOT committed -- crawl and ingest logs
 ```
 
@@ -52,25 +57,28 @@ default `data/` and `report/` paths resolve correctly.
 ## Language selection
 
 - **Model H (Hindi):** chosen as the higher-resource language for its abundance of
-  public web text (large Sangraha subset, many news outlets with crawlable sitemaps)
-  and Devanagari script, which lets both models share cleaning/script-filter logic
-  while remaining fully independent corpora.
+  public web text (large Sangraha subset, five crawlable news outlets, a fully
+  enumerable Hindi Wikipedia) and Devanagari script, which lets both models share
+  cleaning/script-filter logic while remaining fully independent corpora.
 - **Model L (Nepali):** chosen from the assignment's allowed lower-resource list.
-  Also Devanagari, with fewer usable public sources -- most major Nepali outlets
-  (Onlinekhabar, Ekantipur, Ratopati, Setopati) expose no usable XML sitemap and were
-  excluded rather than crawled blindly (see `data_collection/sources_nepali.yaml`).
+  Also Devanagari, with fewer usable public sources -- several major Nepali outlets
+  (Onlinekhabar, Ekantipur, Ratopati, Setopati, Baahrakhari, Saptahik) expose no
+  usable XML article sitemap and were excluded rather than crawled blindly (see
+  `data_collection/sources_nepali.yaml` for the per-domain probing notes).
 
 ## Phase 1 reproduction steps
 
 Each language has its own manual (scraped) and downloaded (public) corpus, combined
 and cleaned into one pipeline.
 
-**1. Collect the manual portion** (sitemap-driven news crawl, >=20% of final tokens).
-Resumable: safe to interrupt (`Ctrl-C`) and re-run; it picks up from `data/<lang>/done.txt`.
+**1. Collect the manual portion** (sitemap-driven news crawl + Wikipedia,
+>=20% of final tokens). Resumable: safe to interrupt (`Ctrl-C`) and re-run.
 
 ```bash
 python -m data_collection.collect --lang hindi  --stage scrape
 python -m data_collection.collect --lang nepali --stage scrape
+python -m data_collection.collect --lang hindi  --stage wikipedia
+python -m data_collection.collect --lang nepali --stage wikipedia
 ```
 
 **2. Collect the downloaded portion** (AI4Bharat Sangraha, streamed, never fully
@@ -81,7 +89,7 @@ python -m data_collection.collect --lang hindi  --stage public
 python -m data_collection.collect --lang nepali --stage public
 ```
 
-**3. Run the full build** -- cleans both raw sources, deduplicates, splits
+**3. Run the full build** -- cleans all raw sources, deduplicates, splits
 train/val/test, sweeps tokenizer vocabulary sizes, trains the final tokenizer, recounts
 real token totals, renders figures, and writes the per-language Markdown report:
 
@@ -100,6 +108,16 @@ The same stages are also runnable independently via `data_collection/collect.py
 --stage clean|split|stats`, `tokenizer/sweep.py`, `tokenizer/train_tokenizer.py`, and
 `tokenizer/count_tokens.py`, for finer-grained control.
 
+**A note on machine sizing:** SentencePiece's Unigram trainer preprocesses its entire
+input file before any `input_sentence_size` subsampling takes effect, so on a
+memory-constrained machine (this project was built on a 13GB laptop) training directly
+against the full ~10M-sentence export can be killed by the OOM killer regardless of
+thread count. If that happens, pre-truncate the plain-text export to a shuffled
+~3M-line sample before training (`shuf -n 3000000 data/<lang>/text/train.txt`) and
+point `train_tokenizer.py` at that file instead -- this is what both final tokenizers
+in this repo were actually trained on, and it reproduces materially the same
+vocabulary quality as a larger sample at a fraction of the memory.
+
 **Outputs:**
 
 | Path | Contents |
@@ -115,13 +133,16 @@ The same stages are also runnable independently via `data_collection/collect.py
 - **Manual (own collection, >=20% of training tokens):** a sitemap-driven async
   crawler (`data_collection/common/scrape.py`) that discovers article URLs from each
   outlet's XML sitemap or date-partitioned archive and extracts article bodies with
-  `trafilatura`. Domains and per-domain settings are in `sources_hindi.yaml` /
-  `sources_nepali.yaml`, including notes on domains that were probed and excluded
-  (no usable sitemap, or a template-level extraction failure).
-  - Hindi: jansatta.com, jagran.com, prabhatkhabar.com
-  - Nepali: annapurnapost.com, khabarhub.com
+  `trafilatura`, plus a dedicated Wikipedia ingest (`data_collection/common/wikipedia.py`)
+  that walks each language's full `allpages` list. Domains and per-domain settings are
+  in `sources_hindi.yaml` / `sources_nepali.yaml`, including notes on domains that were
+  probed and excluded (no usable sitemap, or a template-level extraction failure).
+  - Hindi: jansatta.com, jagran.com, prabhatkhabar.com, patrika.com,
+    asianetnews.com, hi.wikipedia.org
+  - Nepali: khabarhub.com, nepalpress.com, dcnepal.com, karobardaily.com,
+    annapurnapost.com, ne.wikipedia.org
   - Crawls honour `robots.txt` and `Crawl-delay`, identify themselves with a contact
-    User-Agent, and resume from `data/<lang>/done.txt` after any interruption.
+    User-Agent, and are resumable via per-stage progress checkpoints under `data/<lang>/`.
 - **Downloaded:** [AI4Bharat Sangraha](https://huggingface.co/datasets/ai4bharat/sangraha),
   `verified/hin` and `verified/nep` subsets only (never the `synthetic` subset, which
   is machine-translated/romanised text unsuitable for a monolingual Devanagari model),
@@ -131,31 +152,59 @@ Every document (manual or downloaded) is stored with its collection method, so t
 required manual-vs-downloaded token table is reproducible directly from the corpus
 (`report/phase1/stats_<lang>.md`, section 2).
 
-## Status
+## Cleaning and corpus independence
 
-Corpus collection is **in progress** as of 14 Aug 2026. The manual crawl and public
-ingest run independently per language and can be monitored live:
+Both corpora go through the same pipeline (`data_collection/common/clean.py`): NFC
+normalization, control-character/zero-width cleanup, a 200-character minimum length
+filter, a script filter (>=70% Devanagari letters, <=15% Latin letters), and exact
+SHA-256 deduplication on the cleaned text.
 
-```bash
-tail -f logs/crawl_hindi.log logs/crawl_nepali.log
-```
+Corpus independence is not assumed from the sources differing -- it is measured. Every
+cleaned document's hash is collected per language and the two sets are intersected;
+`report/phase1/corpus_independence.json` and section 5 of each report confirm **0
+documents shared** between Hindi and Nepali.
 
-`build_phase1.py` has not yet been run to completion for either language, so
-`report/phase1/` is not yet populated. Final corpus statistics, tokenizer choice, and
-all figures will be committed once collection finishes and the build is run for both
-languages, ahead of the Phase 1 deadline (19 Aug 2026).
+## Tokenizer
+
+Both languages use an independently trained SentencePiece Unigram tokenizer (not BPE
+-- see `report/phase1/stats_<lang>.md` section 4.1 for the morphology-driven
+rationale), with vocabulary size chosen from a fertility/UNK-rate sweep over held-out
+validation text (`tokenizer/sweep.py`, `data/<lang>/tokenizer_sweep/sweep_results.json`):
+
+| | Hindi | Nepali |
+| --- | --- | --- |
+| Chosen vocabulary size | 24,000 | 48,000 |
+| Fertility (val) | 1.298 | 1.249 |
+| Vocabulary coverage (50k-doc sample) | 98.12% | 99.24% |
+| UNK rate (no-byte-fallback diagnostic) | 0.08% | 0.15% |
+
+No tokenizer, vocabulary, or weights are shared between the two models.
 
 ## Google Drive links
 
 Raw and cleaned corpus shards are excluded from git (`/data/` in `.gitignore`) per the
-assignment's large-artifact policy. Tokenizer `.model`/`.vocab` files are small enough
-to commit directly and are checked in under `<lang>/tokenizer/`.
+assignment's large-artifact policy. Per the course's clarification on GitHub
+Classroom Discussions ("Do we need to upload the entire raw dataset on Google Drive
+or is it sufficient to just add the cleaned [...]?" -- "Add both please"), **both the
+raw and cleaned/split shards need to be uploaded**, not just one.
 
-- Hindi corpus (manual + downloaded, cleaned, split): _TODO -- add Drive link_
-- Nepali corpus (manual + downloaded, cleaned, split): _TODO -- add Drive link_
+**These links are not yet filled in -- Drive upload requires interactive Google
+authentication this environment does not have, so it must be done manually before
+submission.** Approximate sizes, for reference:
 
-(Permissions: set to "anyone with the link can view" so TAs do not need to request
-access.)
+| Language | Raw manual (news + Wikipedia) | Raw public (Sangraha) | Cleaned | Split (train/val/test) |
+| --- | --- | --- | --- | --- |
+| Hindi | ~386 MB | ~1.3 GB | ~1.2 GB | ~1.2 GB |
+| Nepali | ~323 MB | ~1.3 GB | ~1.4 GB | ~1.4 GB |
+
+- Hindi corpus (raw manual + raw public + cleaned + split): _TODO -- upload
+  `data/hindi/{raw_manual_news,raw_manual_wikipedia,raw_public,clean,splits}/` and add
+  the Drive link here_
+- Nepali corpus (raw manual + raw public + cleaned + split): _TODO -- upload
+  `data/nepali/{raw_manual_news,raw_manual_wikipedia,raw_public,clean,splits}/` and add
+  the Drive link here_
+
+(Set sharing to "anyone with the link can view" so TAs do not need to request access.)
 
 ## Tests
 
