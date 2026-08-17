@@ -219,8 +219,3 @@ pytest tests/
 Covers Unicode normalization edge cases specific to Devanagari (nukta composition,
 meaningful vs. stray zero-width joiners) and the document quality filters.
 
-## Assignment reference
-
-- Course: Language Models and Agents, Monsoon 2026
-- GitHub Classroom: https://classroom.github.com/a/Q6gOCxoh
-- Doubts: https://hackmd.io/@CL3410/ryyiOBUIGe
