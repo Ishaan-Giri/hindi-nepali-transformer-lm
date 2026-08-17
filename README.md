@@ -184,11 +184,7 @@ No tokenizer, vocabulary, or weights are shared between the two models.
 ## Google Drive links
 
 Raw and cleaned corpus shards are excluded from git (`/data/` in `.gitignore`) per the
-assignment's large-artifact policy. Per the course's clarification on GitHub
-Classroom Discussions ("Do we need to upload the entire raw dataset on Google Drive
-or is it sufficient to just add the cleaned [...]?" -- "Add both please"), **both the
-raw and cleaned/split shards need to be uploaded**, not just one.
-
+assignment's large-artifact policy.
 **Drive folder (contains both languages' data):**
 https://drive.google.com/drive/u/0/folders/1cjUKE9tFkX_eVUtjJ51smA7TV9zq6yul
 
