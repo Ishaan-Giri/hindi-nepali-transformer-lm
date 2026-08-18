@@ -110,6 +110,17 @@ def stage_clean_split(lang: str) -> dict:
     return {"filters": filters.as_dict(), "manifest": manifest, "corpus": payload}
 
 
+#: Per-language override for the sweep's mechanical recommendation. Nepali's fertility
+#: curve still clears the 2% knee threshold at 48,000 (see
+#: report/phase1/stats_nepali.md section 4.2), but at a ~25M-parameter Phase 2 budget
+#: that consumes ~72% of the model in embeddings alone, leaving only ~4 shallow
+#: transformer layers. 24,000 is forced instead to match Hindi's non-embedding
+#: capacity, at a modest, known fertility cost (1.1859 -> 1.2614). Without this
+#: override, re-running this script would silently regenerate the 48k tokenizer and
+#: diverge from what is actually committed and reported.
+VOCAB_OVERRIDE: dict[str, int] = {"nepali": 24_000}
+
+
 def stage_tokenizer(lang: str) -> dict:
     """Run the vocabulary sweep, pick a size, and train the final tokenizer.
 
@@ -131,6 +142,14 @@ def stage_tokenizer(lang: str) -> dict:
         eval_docs=SWEEP_EVAL_DOCS,
     )
     chosen = recommend_vocab_size(results)
+    if lang in VOCAB_OVERRIDE and VOCAB_OVERRIDE[lang] != chosen:
+        print(
+            f"[{lang}] sweep recommends {chosen:,}, overridden to "
+            f"{VOCAB_OVERRIDE[lang]:,} (embedding-budget tradeoff, see "
+            f"report/phase1/stats_{lang}.md section 4.2)",
+            flush=True,
+        )
+        chosen = VOCAB_OVERRIDE[lang]
     print(f"[{lang}] chosen vocab size: {chosen:,}", flush=True)
 
     print(f"=== [{lang}] final tokenizer (vocab {chosen:,}) ===", flush=True)

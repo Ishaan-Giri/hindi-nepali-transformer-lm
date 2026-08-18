@@ -146,7 +146,11 @@ largest vocabulary -- which is why the minimum is the wrong thing to pick. At a 
 parameter budget the embedding matrix dominates: at d_model 384 a 32k vocabulary is
 12.3M parameters, roughly half the model, and tying the input and output embeddings
 makes that a single shared cost rather than two. The chosen size is the **knee** of the
-curve: the last increase that still buys at least a 2% relative fertility reduction.
+curve: the last increase that still buys at least a 2% relative fertility reduction --
+for Hindi, this rule and the embedding-budget constraint agree on the same point,
+24,000 (unlike Nepali, whose sweep knee sits at 48,000 and had to be overridden for
+budget reasons -- see `report/phase1/stats_nepali.md` section 4.2 and the parameter
+budget split plot there).
 
 ### 4.3 Unknown-token statistics
 

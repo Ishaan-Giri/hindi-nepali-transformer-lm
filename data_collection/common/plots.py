@@ -138,14 +138,29 @@ def plot_chars_per_token(
     return _save(fig, out_path)
 
 
+#: Distinct line styles per language so identical-valued curves (same d_model, same
+#: vocab_size sweep) stay visually distinguishable instead of one line hiding the
+#: other.
+_LANG_LINESTYLES = {"hindi": "-", "nepali": "--"}
+_LANG_MARKERS = {"hindi": "^", "nepali": "v"}
+
+
 def plot_embedding_cost(
-    results_by_lang: dict[str, list[dict]], out_path: Path, budget: int = 25_000_000
+    results_by_lang: dict[str, list[dict]],
+    out_path: Path,
+    budget: int = 25_000_000,
+    chosen_vocab_by_lang: dict[str, int] | None = None,
 ) -> Path:
     """Plot embedding-matrix parameters against vocabulary size, with the budget line.
 
     This is the other half of the vocabulary trade-off: fertility falls monotonically
     with vocabulary size, but the embedding matrix grows linearly and dominates a
-    ~25M-parameter model.
+    ~25M-parameter model. Both languages swept the same vocabulary sizes at the same
+    d_model, so their cost curves coincide exactly -- line style/marker differ per
+    language so one curve does not visually hide the other. ``chosen_vocab_by_lang``
+    marks each language's actually-selected size, which is where the two languages
+    genuinely diverge (e.g. Hindi and Nepali choosing different points on the same
+    curve for different reasons).
     """
     fig, ax = plt.subplots(figsize=_FIGSIZE)
 
@@ -157,22 +172,99 @@ def plot_embedding_cost(
         ax.plot(
             [r["vocab_size"] for r in curve],
             [r["embedding_params"] / 1e6 for r in curve],
-            marker="^",
-            label=lang.capitalize(),
+            marker=_LANG_MARKERS.get(lang, "^"),
+            linestyle=_LANG_LINESTYLES.get(lang, "-"),
+            label=f"{lang.capitalize()} sweep",
             color=LANG_COLORS.get(lang, "#666666"),
+            alpha=0.85,
         )
+
+    if chosen_vocab_by_lang:
+        for lang, vocab in sorted(chosen_vocab_by_lang.items()):
+            for r in results_by_lang.get(lang, []):
+                if r["vocab_size"] == vocab and r.get("byte_fallback", True):
+                    ax.scatter(
+                        [vocab],
+                        [r["embedding_params"] / 1e6],
+                        s=140,
+                        marker="o",
+                        facecolors="none",
+                        edgecolors=LANG_COLORS.get(lang, "#666666"),
+                        linewidths=2,
+                        zorder=5,
+                        label=f"{lang.capitalize()} chosen ({vocab:,})",
+                    )
+                    break
 
     ax.axhline(
         budget / 1e6,
-        linestyle="--",
+        linestyle=":",
         color="#444444",
         label=f"Total model budget ({budget / 1e6:.0f}M)",
     )
     ax.set_title("Embedding-matrix cost vs. vocabulary size (d_model = 384)")
     ax.set_xlabel("Vocabulary size (tokens)")
     ax.set_ylabel("Embedding parameters (millions)")
-    ax.legend(title="Series")
+    ax.legend(title="Series", fontsize=8)
     ax.grid(alpha=0.3)
+    return _save(fig, out_path)
+
+
+def plot_param_budget_split(
+    embedding_params_by_lang: dict[str, int],
+    out_path: Path,
+    budget: int = 25_000_000,
+) -> Path:
+    """Plot embedding vs. remaining transformer-body parameters at the model budget.
+
+    Makes the section 4.2 tradeoff (why Nepali's vocabulary was overridden away from
+    the sweep's own fertility-knee recommendation) visible as a picture, not just
+    prose: at a fixed total budget, a bigger embedding table directly subtracts from
+    how much is left to spend on attention/FFN layers.
+    """
+    fig, ax = plt.subplots(figsize=_FIGSIZE)
+    langs = sorted(embedding_params_by_lang)
+    embedding = [embedding_params_by_lang[l] / 1e6 for l in langs]
+    body = [budget / 1e6 - e for e in embedding]
+
+    ax.bar(langs, embedding, label="Embedding matrix (tied in/out)", color="#8C3B12")
+    ax.bar(
+        langs,
+        body,
+        bottom=embedding,
+        label="Remaining for transformer body",
+        color="#3A8FA8",
+    )
+
+    for index, lang in enumerate(langs):
+        ax.text(
+            index,
+            embedding[index] / 2,
+            f"{embedding[index]:.1f}M\n({100 * embedding[index] / (budget / 1e6):.0f}%)",
+            ha="center",
+            va="center",
+            color="white",
+            fontsize=9,
+        )
+        ax.text(
+            index,
+            embedding[index] + body[index] / 2,
+            f"{body[index]:.1f}M",
+            ha="center",
+            va="center",
+            color="white",
+            fontsize=9,
+        )
+
+    ax.axhline(budget / 1e6, linestyle=":", color="#444444")
+    ax.set_title(
+        f"Parameter budget split: embeddings vs. transformer body (~{budget // 1_000_000}M total)"
+    )
+    ax.set_xlabel("Configuration")
+    ax.set_ylabel("Parameters (millions)")
+    ax.set_ylim(0, budget / 1e6 * 1.18)
+    ax.legend(title="Budget component", loc="upper center", ncol=2, fontsize=8)
+    ax.grid(axis="y", alpha=0.3)
     return _save(fig, out_path)
 
 
