@@ -188,12 +188,6 @@ assignment's large-artifact policy.
 **Drive folder (contains both languages' data):**
 https://drive.google.com/drive/u/0/folders/1cjUKE9tFkX_eVUtjJ51smA7TV9zq6yul
 
-**Re-upload needed:** Nepali's corpus was topped up after this folder was last
-verified (public/Sangraha portion grown to push training tokens from 496.5M to
-508.9M, comfortably over 500M instead of 0.71% under). Nepali's `raw_public/`,
-`clean/`, and `splits/` on Drive are now stale and must be replaced with the current
-`data/nepali/{raw_public,clean,splits}/` before submission. Hindi is unaffected.
-
 Approximate sizes, for reference, to sanity-check the upload is complete:
 
 | Language | Raw manual (news + Wikipedia) | Raw public (Sangraha) | Cleaned | Split (train/val/test) |
