@@ -8,7 +8,7 @@ Individual Project spec:
 | | Language | Tier | Training tokens (exact) | Total tokens (train+val+test) | Manual |
 | --- | --- | --- | --- | --- | --- |
 | **Model H** | Hindi | Higher-resource | 557,585,036 | 568,859,061 | 21.47% |
-| **Model L** | Nepali | Lower-resource (allowed list) | 508,896,387 | 519,449,375 | 21.44% |
+| **Model L** | Nepali | Lower-resource (allowed list) | 543,888,834 | 555,162,839 | 21.30% |
 
 Both corpora exceed the assignment's ~500M training-token target and clear the
 >=20% manual-collection floor (measured on training tokens, per the assignment's own
@@ -170,16 +170,28 @@ documents shared** between Hindi and Nepali.
 Both languages use an independently trained SentencePiece Unigram tokenizer (not BPE
 -- see `report/phase1/stats_<lang>.md` section 4.1 for the morphology-driven
 rationale), with vocabulary size chosen from a fertility/UNK-rate sweep over held-out
-validation text (`tokenizer/sweep.py`, `data/<lang>/tokenizer_sweep/sweep_results.json`):
+validation text (`tokenizer/sweep.py`; results land in `data/<lang>/tokenizer_sweep/
+sweep_results.json` when the sweep is (re-)run -- that directory is disposable scratch
+like the rest of `data/`, not committed, so the sweep numbers that matter are the ones
+already recorded in `report/phase1/stats_<lang>.md` section 4.2):
 
 | | Hindi | Nepali |
 | --- | --- | --- |
-| Chosen vocabulary size | 24,000 | 48,000 |
-| Fertility (val) | 1.298 | 1.249 |
-| Vocabulary coverage (50k-doc sample) | 98.12% | 99.24% |
+| Chosen vocabulary size | 24,000 | 24,000 |
+| Fertility (val) | 1.298 | 1.245 |
+| Vocabulary coverage (50k-doc sample) | 98.12% | 99.38% |
 | UNK rate (no-byte-fallback diagnostic) | 0.08% | 0.15% |
 
-No tokenizer, vocabulary, or weights are shared between the two models.
+No tokenizer, vocabulary, or weights are shared between the two models -- the matching
+vocabulary size is a parameter-budget decision, not shared training. Nepali's pure
+fertility-knee rule would have selected 48,000 (see `report/phase1/stats_nepali.md`
+section 4.2), but at a ~25M-parameter Phase 2 budget a 48k vocabulary consumes ~72% of
+the budget in embeddings alone, leaving too little for the transformer body. 24,000
+was chosen instead to match Hindi's non-embedding capacity, at a modest fertility cost.
+This override is not a manual, undocumented deviation from the pipeline: it is encoded
+in `build_phase1.py`'s `VOCAB_OVERRIDE` mapping, so re-running `python build_phase1.py
+--langs hindi nepali` reproduces the committed 24k Nepali tokenizer rather than the
+sweep's unmodified 48k recommendation.
 
 ## Google Drive links
 
