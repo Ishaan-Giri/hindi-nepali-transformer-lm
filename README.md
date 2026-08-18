@@ -7,8 +7,8 @@ Individual Project spec:
 
 | | Language | Tier | Training tokens (exact) | Total tokens (train+val+test) | Manual |
 | --- | --- | --- | --- | --- | --- |
-| **Model H** | Hindi | Higher-resource | 557,585,036 | 568,859,061 | 21.47% |
-| **Model L** | Nepali | Lower-resource (allowed list) | 543,888,834 | 555,162,839 | 21.30% |
+| **Model H** | Hindi | Higher-resource | 622,080,706 | 634,656,465 | 21.55% |
+| **Model L** | Nepali | Lower-resource (allowed list) | 636,670,857 | 649,870,875 | 21.20% |
 
 Both corpora exceed the assignment's ~500M training-token target and clear the
 >=20% manual-collection floor (measured on training tokens, per the assignment's own
@@ -177,21 +177,23 @@ already recorded in `report/phase1/stats_<lang>.md` section 4.2):
 
 | | Hindi | Nepali |
 | --- | --- | --- |
-| Chosen vocabulary size | 24,000 | 24,000 |
-| Fertility (val) | 1.298 | 1.245 |
-| Vocabulary coverage (50k-doc sample) | 98.12% | 99.38% |
-| UNK rate (no-byte-fallback diagnostic) | 0.08% | 0.15% |
+| Chosen vocabulary size | 8,000 | 8,000 |
+| Fertility (val) | 1.447 | 1.562 |
+| Vocabulary coverage (50k-doc sample) | 97.96% | 98.51% |
+| UNK rate (no-byte-fallback diagnostic, median-vocab control) | 0.08% | 0.15% |
 
 No tokenizer, vocabulary, or weights are shared between the two models -- the matching
-vocabulary size is a parameter-budget decision, not shared training. Nepali's pure
-fertility-knee rule would have selected 48,000 (see `report/phase1/stats_nepali.md`
-section 4.2), but at a ~25M-parameter Phase 2 budget a 48k vocabulary consumes ~72% of
-the budget in embeddings alone, leaving too little for the transformer body. 24,000
-was chosen instead to match Hindi's non-embedding capacity, at a modest fertility cost.
-This override is not a manual, undocumented deviation from the pipeline: it is encoded
-in `build_phase1.py`'s `VOCAB_OVERRIDE` mapping, so re-running `python build_phase1.py
---langs hindi nepali` reproduces the committed 24k Nepali tokenizer rather than the
-sweep's unmodified 48k recommendation.
+vocabulary size is a fixed assignment/grading requirement (8,000 for both languages),
+not shared training. Neither language's sweep-knee rule would pick 8,000 on fertility
+grounds alone: Hindi's knee sits at 24,000 and Nepali's at 48,000 (see
+`report/phase1/stats_<lang>.md` section 4.2 for both curves). 8,000 is a hard override
+applied on top of that evidence, trading a real fertility cost (Hindi +10.2%, Nepali
++23.9% vs. each language's own knee) for a much smaller embedding matrix (3.07M
+parameters at d_model 384, vs. 9.22M-18.43M at the sweep-recommended sizes) within the
+~25M-parameter Phase 2 budget. This override is not a manual, undocumented deviation
+from the pipeline: it is encoded in `build_phase1.py`'s `VOCAB_OVERRIDE` mapping, so
+re-running `python build_phase1.py --langs hindi nepali` reproduces the committed 8k
+tokenizers for both languages rather than either sweep's unmodified recommendation.
 
 ## Google Drive links
 
