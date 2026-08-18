@@ -77,12 +77,12 @@ because the assignment defines the requirement as a fraction of final training t
 
 | Collection method | Documents | Training tokens | Share |
 | --- | --- | --- | --- |
-| Manual (own scraping) | 188,048 | 119,686,176 | 21.47% |
-| Downloaded (AI4Bharat Sangraha) | 782,853 | 437,898,860 | 78.53% |
-| **Total** | 970,901 | **557,585,036** | 100.00% |
+| Manual (own scraping) | 188,048 | 134,072,282 | 21.55% |
+| Downloaded (AI4Bharat Sangraha) | 782,853 | 488,008,424 | 78.45% |
+| **Total** | 970,901 | **622,080,706** | 100.00% |
 
 Requirement: at least 20% of training tokens from manual collection.
-This corpus is at **21.47%** -- MEETS the requirement.
+This corpus is at **21.55%** -- MEETS the requirement.
 
 The manual portion was collected by our own sitemap-driven crawler
 (`data_collection/common/scrape.py`), which enumerates article URLs from each outlet's
@@ -113,7 +113,7 @@ random seed. Adding documents later leaves existing assignments unchanged.
 
 ## 4. Tokenizer
 
-Model: **SentencePiece Unigram**, vocabulary **24,000**, trained only on this
+Model: **SentencePiece Unigram**, vocabulary **8,000**, trained only on this
 language's training split. The two languages have completely separate tokenizers and
 vocabularies -- nothing is shared.
 
@@ -134,23 +134,29 @@ Measured on the **held-out validation split**, never on training text:
 
 | Vocab size | Fertility (tok/word) | Chars per token | Byte-fallback rate | Embedding params (d=384) |
 | --- | --- | --- | --- | --- |
-| 8,000 | 1.3651 | 3.7013 | 0.001664 | 3.07M |
+| 8,000 **(chosen)** | 1.3651 | 3.7013 | 0.001664 | 3.07M |
 | 16,000 | 1.2701 | 3.9785 | 0.001788 | 6.14M |
-| 24,000 **(chosen)** | 1.2383 | 4.0805 | 0.001834 | 9.22M |
+| 24,000 | 1.2383 | 4.0805 | 0.001834 | 9.22M |
 | 32,000 | 1.2219 | 4.1352 | 0.001859 | 12.29M |
 | 48,000 | 1.2065 | 4.1879 | 0.001882 | 18.43M |
 | 64,000 | 1.1986 | 4.2158 | 0.001895 | 24.58M |
 
-Fertility falls monotonically with vocabulary size, so the minimum is always the
-largest vocabulary -- which is why the minimum is the wrong thing to pick. At a ~25M
-parameter budget the embedding matrix dominates: at d_model 384 a 32k vocabulary is
-12.3M parameters, roughly half the model, and tying the input and output embeddings
-makes that a single shared cost rather than two. The chosen size is the **knee** of the
-curve: the last increase that still buys at least a 2% relative fertility reduction --
-for Hindi, this rule and the embedding-budget constraint agree on the same point,
-24,000 (unlike Nepali, whose sweep knee sits at 48,000 and had to be overridden for
-budget reasons -- see `report/phase1/stats_nepali.md` section 4.2 and the parameter
-budget split plot there).
+Fertility falls monotonically with vocabulary size, so the minimum fertility is always
+at the largest vocabulary. The sweep's own fertility-knee rule (last vocabulary step
+that still buys >=2% relative fertility reduction over the previous step) picks
+24,000 for Hindi -- see the discussion in `report/phase1/stats_nepali.md` section 4.2,
+where the same rule is worked through in detail for Nepali.
+
+**Vocabulary size is fixed at 8,000 for both languages per the assignment/grading
+requirement**, not by the sweep's own fertility-knee rule. This is a smaller vocabulary
+than either language's sweep would recommend on fertility grounds alone (Hindi's knee
+is 24,000, Nepali's is 48,000), so it is reported here as a hard constraint applied on
+top of the sweep evidence, not as evidence that 8,000 is the fertility-optimal point.
+The fertility cost is visible directly in the table above: at vocab 8,000 Hindi pays
+1.3651 tokens/word against 1.2383 at the knee (24,000), about 10.2% higher. The upside
+is embedding cost: at d_model 384, an 8,000 vocabulary is only 3.07M embedding
+parameters versus 9.22M at 24,000, leaving substantially more of the ~25M Phase 2
+parameter budget for the transformer body itself.
 
 ### 4.3 Unknown-token statistics
 
@@ -166,42 +172,42 @@ A no-byte-fallback model at vocab 32,000 gives a genuine UNK rate of **0.000835*
 
 | Metric | Value |
 | --- | --- |
-| Vocabulary size | 24,000 |
-| Distinct tokens observed | 23,548 |
-| Vocabulary coverage | 98.12% |
-| Hapax legomena (seen once) | 138 |
-| Average characters per token | 3.9330 |
-| Fertility on validation | 1.2981 |
+| Vocabulary size | 8,000 |
+| Distinct tokens observed | 7,837 |
+| Vocabulary coverage | 97.96% |
+| Hapax legomena (seen once) | 19 |
+| Average characters per token | 3.5288 |
+| Fertility on validation | 1.4468 |
 
 Most frequent tokens:
 
 | Rank | Token | Count |
 | --- | --- | --- |
 | 1 | `।` | 1,259,562 |
-| 2 | `▁के` | 1,006,364 |
-| 3 | `▁में` | 814,438 |
-| 4 | `,` | 754,220 |
-| 5 | `▁है` | 748,650 |
-| 6 | `<0x0A>` | 662,090 |
-| 7 | `▁की` | 634,187 |
-| 8 | `▁` | 597,415 |
-| 9 | `▁और` | 547,779 |
-| 10 | `▁को` | 489,294 |
-| 11 | `▁से` | 488,416 |
-| 12 | `▁का` | 387,001 |
-| 13 | `▁ने` | 359,126 |
+| 2 | `▁के` | 1,012,338 |
+| 3 | `▁में` | 815,093 |
+| 4 | `,` | 761,453 |
+| 5 | `▁है` | 750,351 |
+| 6 | `▁` | 677,237 |
+| 7 | `<0x0A>` | 662,090 |
+| 8 | `▁की` | 635,279 |
+| 9 | `▁और` | 548,053 |
+| 10 | `▁से` | 499,150 |
+| 11 | `▁को` | 495,795 |
+| 12 | `▁का` | 400,667 |
+| 13 | `▁ने` | 362,688 |
 | 14 | `2` | 347,454 |
-| 15 | `▁हैं` | 336,071 |
-| 16 | `▁पर` | 322,611 |
+| 15 | `▁हैं` | 336,537 |
+| 16 | `▁पर` | 330,813 |
 | 17 | `0` | 283,214 |
-| 18 | `1` | 248,989 |
-| 19 | `▁कि` | 244,702 |
-| 20 | `-` | 238,498 |
-| 21 | `▁भी` | 228,529 |
+| 18 | `▁कि` | 253,593 |
+| 19 | `1` | 248,989 |
+| 20 | `-` | 238,537 |
+| 21 | `▁भी` | 229,038 |
 | 22 | `▁लिए` | 185,040 |
-| 23 | `▁एक` | 163,922 |
-| 24 | `▁नहीं` | 154,899 |
-| 25 | `▁इस` | 140,774 |
+| 23 | `▁एक` | 169,148 |
+| 24 | `ी` | 167,274 |
+| 25 | `ों` | 161,983 |
 
 ### 4.5 Worked tokenization examples
 
@@ -216,45 +222,45 @@ tokenizer on the text it was trained for.
 
 > Exclusive: जॉनी लीवर का 13 साल का दर्द: बोले- स्पॉटलाइट हटी तो अंधेरा दिखा, बुरे वक्त में कोई तस्वीर तक नहीं खिंचवाता
 >
-> `▁Ex` `cl` `us` `ive` `:` `▁जॉनी` `▁लीवर` `▁का` `▁` `1` `3` `▁साल` `▁का` `▁दर्द` `:` `▁बोले` `-` `▁स्पॉट` `लाइट` `▁हट` `ी` `▁तो` `▁अंधेरा` `▁दिखा` `,` `▁बुरे` `▁वक्त` `▁में` `▁कोई` `▁तस्वीर` `▁तक` `▁नहीं` `▁खिंचवा` `ता`
+> `▁Ex` `c` `l` `us` `ive` `:` `▁जॉन` `ी` `▁ली` `वर` `▁का` `▁` `1` `3` `▁साल` `▁का` `▁दर्द` `:` `▁बोले` `-` `▁स्पॉट` `ल` `ाइट` `▁हट` `ी` `▁तो` `▁अंध` `े` `रा` `▁दिखा` `,` `▁बुरे` `▁वक्त` `▁में` `▁कोई` `▁तस्वीर` `▁तक` `▁नहीं` `▁खिंच` `वा` `ता`
 >
-> 34 tokens / 22 words = 1.55 fertility
+> 41 tokens / 22 words = 1.86 fertility
 
 > UP के सांसदों का बीजेपी के राष्ट्रीय अध्यक्ष के साथ अहम बैठक, 2027 के लिए बीजेपी ने शुरू किया मंथन
 >
-> `▁UP` `▁के` `▁सांसदों` `▁का` `▁बीजेपी` `▁के` `▁राष्ट्रीय` `▁अध्यक्ष` `▁के` `▁साथ` `▁अहम` `▁बैठक` `,` `▁` `2` `0` `2` `7` `▁के` `▁लिए` `▁बीजेपी` `▁ने` `▁शुरू` `▁किया` `▁मंथन`
+> `▁UP` `▁के` `▁सांसदों` `▁का` `▁बीजेपी` `▁के` `▁राष्ट्रीय` `▁अध्यक्ष` `▁के` `▁साथ` `▁अहम` `▁बैठक` `,` `▁` `2` `0` `2` `7` `▁के` `▁लिए` `▁बीजेपी` `▁ने` `▁शुरू` `▁किया` `▁मं` `थ` `न`
 >
-> 25 tokens / 20 words = 1.25 fertility
+> 27 tokens / 20 words = 1.35 fertility
 
 > लखनऊ में सुभासपा दफ्तर पर हमले के पीछे सपा का हाथ, मंत्री ओपी राजभर का गंभीर आरोप
 >
-> `▁लखनऊ` `▁में` `▁सुभा` `सपा` `▁दफ्तर` `▁पर` `▁हमले` `▁के` `▁पीछे` `▁सपा` `▁का` `▁हाथ` `,` `▁मंत्री` `▁ओपी` `▁राजभर` `▁का` `▁गंभीर` `▁आरोप`
+> `▁लखनऊ` `▁में` `▁सु` `भा` `स` `पा` `▁दफ्तर` `▁पर` `▁हमले` `▁के` `▁पीछे` `▁सपा` `▁का` `▁हाथ` `,` `▁मंत्री` `▁ओ` `पी` `▁राज` `भर` `▁का` `▁गंभीर` `▁आरोप`
 >
-> 19 tokens / 17 words = 1.12 fertility
+> 23 tokens / 17 words = 1.35 fertility
 
 > यह भी पढ़ें: Batwara 1947 Review LIVE: सनी देओल की फिल्म ने जीता दिल, शुरुआती रिव्यू में हो रही तारीफ
 >
-> `▁यह` `▁भी` `▁पढ़ें` `:` `▁B` `at` `wa` `ra` `▁` `1` `9` `4` `7` `▁Review` `▁LIVE` `:` `▁सनी` `▁देओल` `▁की` `▁फिल्म` `▁ने` `▁जीता` `▁दिल` `,` `▁शुरुआती` `▁रिव्यू` `▁में` `▁हो` `▁रही` `▁तारीफ`
+> `▁यह` `▁भी` `▁पढ़ें` `:` `▁B` `at` `wa` `ra` `▁` `1` `9` `4` `7` `▁Re` `vi` `e` `w` `▁LIVE` `:` `▁सनी` `▁देओल` `▁की` `▁फिल्म` `▁ने` `▁जीता` `▁दिल` `,` `▁शुरुआती` `▁रिव्यू` `▁में` `▁हो` `▁रही` `▁तारीफ`
 >
-> 30 tokens / 20 words = 1.50 fertility
+> 33 tokens / 20 words = 1.65 fertility
 
 > सारण: मथुराधाम को राज्य पर्यटन कैलेंडर में शामिल करने की मांग, राज्यपाल और पर्यटन सचिव को दिया आवेदन
 >
-> `▁सारण` `:` `▁मथुरा` `धाम` `▁को` `▁राज्य` `▁पर्यटन` `▁कैलेंडर` `▁में` `▁शामिल` `▁करने` `▁की` `▁मांग` `,` `▁राज्यपाल` `▁और` `▁पर्यटन` `▁सचिव` `▁को` `▁दिया` `▁आवेदन`
+> `▁सा` `रण` `:` `▁मथुरा` `धा` `म` `▁को` `▁राज्य` `▁पर्यटन` `▁कै` `ले` `ंडर` `▁में` `▁शामिल` `▁करने` `▁की` `▁मांग` `,` `▁राज्यपाल` `▁और` `▁पर्यटन` `▁सचिव` `▁को` `▁दिया` `▁आवेदन`
 >
-> 21 tokens / 18 words = 1.17 fertility
+> 25 tokens / 18 words = 1.39 fertility
 
 > Independence Day Poem: इन कविताओं को सुनकर तालियों की गूंज से झूम उठेगा हॉल, यहां देखें मिनटों में याद हो जाने वाली कविताएं
 >
-> `▁In` `de` `p` `end` `ence` `▁Day` `▁Po` `em` `:` `▁इन` `▁कविताओं` `▁को` `▁सुनकर` `▁ताल` `ियों` `▁की` `▁गूंज` `▁से` `▁झूम` `▁उठे` `गा` `▁हॉल` `,` `▁यहां` `▁देखें` `▁मिनटों` `▁में` `▁याद` `▁हो` `▁जाने` `▁वाली` `▁कविता` `एं`
+> `▁In` `de` `p` `end` `ence` `▁Day` `▁P` `o` `em` `:` `▁इन` `▁कविता` `ओं` `▁को` `▁सुनकर` `▁ताल` `ियों` `▁की` `▁गूंज` `▁से` `▁झ` `ू` `म` `▁उठ` `ेगा` `▁हॉल` `,` `▁यहां` `▁देखें` `▁मिनट` `ों` `▁में` `▁याद` `▁हो` `▁जाने` `▁वाली` `▁कविता` `एं`
 >
-> 33 tokens / 23 words = 1.43 fertility
+> 38 tokens / 23 words = 1.65 fertility
 
 > तुला साप्ताहिक राशिफल 16 से 22 अगस्त तक: आने वाले हफ्ते में करियर में बढ़ेगा मान-सम्मान, लेकिन कानूनी दस्तावेजों में रहें सावधान
 >
-> `▁तुला` `▁साप्ताहिक` `▁राशिफल` `▁` `1` `6` `▁से` `▁` `2` `2` `▁अगस्त` `▁तक` `:` `▁आने` `▁वाले` `▁हफ्ते` `▁में` `▁करियर` `▁में` `▁बढ़ेगा` `▁मान` `-` `सम्मान` `,` `▁लेकिन` `▁कानूनी` `▁दस्तावेजों` `▁में` `▁रहें` `▁सावधान`
+> `▁तुला` `▁साप्ताहिक` `▁राशिफल` `▁` `1` `6` `▁से` `▁` `2` `2` `▁अगस्त` `▁तक` `:` `▁आने` `▁वाले` `▁हफ्ते` `▁में` `▁करियर` `▁में` `▁बढ़ेगा` `▁मान` `-` `सम्मान` `,` `▁लेकिन` `▁कानूनी` `▁दस्तावेज` `ों` `▁में` `▁रहें` `▁सावधान`
 >
-> 30 tokens / 22 words = 1.36 fertility
+> 31 tokens / 22 words = 1.41 fertility
 
 
 ## 5. Corpus independence
@@ -271,5 +277,5 @@ SHA-256 is collected per language and the two sets intersected.
 | Verdict | confirmed disjoint |
 
 The two models also share no tokenizer, vocabulary, or weights: each tokenizer is
-trained only on its own language training split, and the vocabularies differ in both
+trained only on its own language's training split, and the vocabularies differ in both
 size and content.

@@ -110,15 +110,15 @@ def stage_clean_split(lang: str) -> dict:
     return {"filters": filters.as_dict(), "manifest": manifest, "corpus": payload}
 
 
-#: Per-language override for the sweep's mechanical recommendation. Nepali's fertility
-#: curve still clears the 2% knee threshold at 48,000 (see
-#: report/phase1/stats_nepali.md section 4.2), but at a ~25M-parameter Phase 2 budget
-#: that consumes ~72% of the model in embeddings alone, leaving only ~4 shallow
-#: transformer layers. 24,000 is forced instead to match Hindi's non-embedding
-#: capacity, at a modest, known fertility cost (1.1859 -> 1.2614). Without this
-#: override, re-running this script would silently regenerate the 48k tokenizer and
-#: diverge from what is actually committed and reported.
-VOCAB_OVERRIDE: dict[str, int] = {"nepali": 24_000}
+#: Fixed vocabulary size for both languages, per assignment/grading requirement
+#: (8,000 for both Model H and Model L), overriding the sweep's mechanical
+#: fertility-knee recommendation for both languages. Neither language's sweep knee
+#: sits at 8,000 (Hindi's is 24,000, Nepali's is 48,000 -- see
+#: report/phase1/stats_<lang>.md section 4.2), so this is a hard override, not a
+#: rediscovered agreement with the sweep. Without this override, re-running this
+#: script would silently regenerate a larger tokenizer and diverge from what is
+#: actually committed and reported.
+VOCAB_OVERRIDE: dict[str, int] = {"hindi": 8_000, "nepali": 8_000}
 
 
 def stage_tokenizer(lang: str) -> dict:

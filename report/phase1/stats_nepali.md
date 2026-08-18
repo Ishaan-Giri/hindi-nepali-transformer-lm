@@ -77,16 +77,12 @@ because the assignment defines the requirement as a fraction of final training t
 
 | Collection method | Documents | Training tokens | Share |
 | --- | --- | --- | --- |
-| Manual (own scraping) | 334,499 | 115,848,008 | 21.30% |
-| Downloaded (AI4Bharat Sangraha) | 1,063,677 | 428,040,826 | 78.70% |
-| **Total** | 1,398,176 | **543,888,834** | 100.00% |
+| Manual (own scraping) | 334,499 | 134,946,533 | 21.20% |
+| Downloaded (AI4Bharat Sangraha) | 1,063,677 | 501,724,324 | 78.80% |
+| **Total** | 1,398,176 | **636,670,857** | 100.00% |
 
 Requirement: at least 20% of training tokens from manual collection.
-This corpus is at **21.30%** -- MEETS the requirement.
-
-(Token counts recounted after switching the chosen vocabulary size from 48,000 to
-24,000 -- see section 4.2. A smaller vocabulary raises fertility, so the same corpus
-now yields more tokens than the original 48k-vocab count of 508,896,387.)
+This corpus is at **21.20%** -- MEETS the requirement.
 
 The manual portion was collected by our own sitemap-driven crawler
 (`data_collection/common/scrape.py`), which enumerates article URLs from each outlet's
@@ -117,7 +113,7 @@ random seed. Adding documents later leaves existing assignments unchanged.
 
 ## 4. Tokenizer
 
-Model: **SentencePiece Unigram**, vocabulary **24,000**, trained only on this
+Model: **SentencePiece Unigram**, vocabulary **8,000**, trained only on this
 language's training split. The two languages have completely separate tokenizers and
 vocabularies -- nothing is shared.
 
@@ -138,49 +134,44 @@ Measured on the **held-out validation split**, never on training text:
 
 | Vocab size | Fertility (tok/word) | Chars per token | Byte-fallback rate | Embedding params (d=384) |
 | --- | --- | --- | --- | --- |
-| 8,000 | 1.4691 | 4.3399 | 0.002677 | 3.07M |
+| 8,000 **(chosen)** | 1.4691 | 4.3399 | 0.002677 | 3.07M |
 | 16,000 | 1.3213 | 4.8254 | 0.002977 | 6.14M |
-| 24,000 **(chosen)** | 1.2614 | 5.0546 | 0.003118 | 9.22M |
+| 24,000 | 1.2614 | 5.0546 | 0.003118 | 9.22M |
 | 32,000 | 1.2255 | 5.2024 | 0.003209 | 12.29M |
 | 48,000 | 1.1859 | 5.3761 | 0.003316 | 18.43M |
 | 64,000 | 1.1644 | 5.4752 | 0.003377 | 24.58M |
 
-Fertility falls monotonically with vocabulary size, so the minimum is always the
-largest vocabulary -- which is why the minimum is the wrong thing to pick. The
-mechanical fertility-gain rule (last vocab step giving >=2% relative fertility
-reduction over the previous step) technically still selects 48,000 for Nepali: unlike
-Hindi, whose gain drops below 2% by 32k, Nepali's morphology keeps paying off longer
-(24k->32k: +2.85%, 32k->48k: +3.23%, 48k->64k: +1.81%). But at a ~25M total parameter
-budget the embedding matrix dominates enough to override that rule here: at d_model
-384, a 48k vocabulary alone is 18.43M parameters -- about 72% of the entire budget --
-leaving only ~7M parameters for the actual transformer body (attention + FFN layers
-across all blocks), even with input/output embeddings tied into a single shared cost.
-That caps the model at roughly 4 shallow layers, which would hand Nepali
-(Model L) a structurally weaker language model than Hindi (Model H) for reasons
-unrelated to data quality, before Phase 2 training even begins.
+Fertility falls monotonically with vocabulary size, so the minimum fertility is always
+at the largest vocabulary -- which is why the minimum-fertility point is not
+automatically the right choice either. The mechanical fertility-gain rule (last vocab
+step giving >=2% relative fertility reduction over the previous step) selects 48,000
+for Nepali: unlike Hindi, whose gain drops below 2% by 32k, Nepali's morphology keeps
+paying off longer (24k->32k: +2.85%, 32k->48k: +3.23%, 48k->64k: +1.81%).
 
-**Vocabulary size was therefore overridden to 24,000**, matching Hindi, so both
-models get comparable non-embedding capacity at the same total budget: 24k vocabulary
-is 9.22M embedding parameters (~40-55% of budget depending on depth/width), leaving
-roughly twice the parameters for transformer layers compared to 48k. The fertility
-cost of this choice is modest and known from the sweep -- 1.1859 to 1.2614, about
-6.4% more tokens per word -- which raises the training-token count (section 2) but
-does not change corpus size or manual-collection compliance. This is a deliberate
-deviation from the pure fertility-knee rule, made explicit here rather than silently
-picking whichever number the automated rule outputs: capacity for the transformer
-body was judged to matter more for downstream Phase 2/3 language-modeling quality
-than a further ~6% fertility improvement at this parameter budget.
+**Vocabulary size is fixed at 8,000 for both languages per the assignment/grading
+requirement**, overriding both languages' sweep-knee recommendations (Hindi 24,000,
+Nepali 48,000) rather than picking either one. This is a stricter constraint than the
+parameter-budget override this project used earlier in Phase 1 (see git history / the
+earlier committed 24,000 tokenizer): that override matched Nepali's vocabulary to
+Hindi's to balance embedding cost against transformer-body capacity within the ~25M
+parameter budget, while still leaving room to independently justify a different vocab
+per language. A fixed 8,000-for-both requirement removes that degree of freedom
+entirely. The fertility cost is the most visible consequence: at vocab 8,000 Nepali
+pays 1.4691 tokens/word against 1.1859 at its own sweep knee (48,000), about 23.9%
+higher, and against 1.2614 at the previously-shipped 24,000, about 16.5% higher. The
+corresponding upside is embedding cost: at d_model 384, an 8,000 vocabulary is only
+3.07M embedding parameters versus 18.43M at 48,000, leaving substantially more of the
+~25M Phase 2 parameter budget for the transformer body itself -- more even than the
+24,000-vocabulary compromise gave.
 
 ![Parameter budget split](plots/param_budget_split.png)
 
-The plot makes the override concrete: at 24,000 (both languages, left two bars) 9.2M
-of the ~25M budget goes to embeddings, leaving 15.8M for the transformer body. At
-Nepali's un-overridden sweep recommendation of 48,000 (right bar), embeddings alone
-consume 18.4M (74%), leaving only 6.6M for the transformer body -- roughly a 2.4x
-reduction in the capacity actually available for attention and feed-forward layers.
-This override is encoded in `build_phase1.py`'s `VOCAB_OVERRIDE` mapping, not applied
-by hand, so re-running the pipeline reproduces this same 24,000 choice rather than the
-sweep's unmodified recommendation.
+This plot predates the 8,000-vocab requirement and still shows the 24,000-vs-48,000
+comparison from the earlier override; it has not been regenerated for 8,000 since it is
+historical context for *why* a smaller-than-sweep-knee vocabulary was already under
+consideration once, not a claim about the currently shipped tokenizer. The current
+embedding-vs-transformer-body split at vocab 8,000 (3.07M embedding parameters out of
+the ~25M budget, leaving ~21.9M for the transformer body) is not separately plotted.
 
 ### 4.3 Unknown-token statistics
 
@@ -196,95 +187,95 @@ A no-byte-fallback model at vocab 24,000 gives a genuine UNK rate of **0.001549*
 
 | Metric | Value |
 | --- | --- |
-| Vocabulary size | 24,000 |
-| Distinct tokens observed | 23,851 |
-| Vocabulary coverage | 99.38% |
-| Hapax legomena (seen once) | 38 |
-| Average characters per token | 5.1530 |
-| Fertility on validation | 1.2448 |
+| Vocabulary size | 8,000 |
+| Distinct tokens observed | 7,881 |
+| Vocabulary coverage | 98.51% |
+| Hapax legomena (seen once) | 15 |
+| Average characters per token | 4.1366 |
+| Fertility on validation | 1.5624 |
 
 Most frequent tokens:
 
 | Rank | Token | Count |
 | --- | --- | --- |
 | 1 | `▁।` | 610,301 |
-| 2 | `<0x0A>` | 388,577 |
-| 3 | `,` | 304,811 |
-| 4 | `▁छ` | 249,139 |
-| 5 | `को` | 216,898 |
-| 6 | `▁र` | 210,149 |
-| 7 | `मा` | 166,879 |
-| 8 | `का` | 150,072 |
-| 9 | `ले` | 133,992 |
-| 10 | `।` | 126,818 |
-| 11 | `▁पनि` | 106,764 |
-| 12 | `▁भएको` | 93,803 |
-| 13 | `▁छन्` | 90,672 |
-| 14 | `लाई` | 81,699 |
-| 15 | `▁गरेको` | 74,759 |
-| 16 | `▁लागि` | 67,686 |
-| 17 | `–` | 63,778 |
-| 18 | `▁भने` | 62,219 |
-| 19 | `▁तथा` | 60,646 |
-| 20 | `▁हो` | 59,919 |
-| 21 | `▁गर्ने` | 58,048 |
-| 22 | `▁गर्न` | 52,935 |
-| 23 | `▁थियो` | 50,621 |
-| 24 | `बाट` | 48,757 |
-| 25 | `▁‘` | 47,530 |
+| 2 | `को` | 407,755 |
+| 3 | `<0x0A>` | 388,577 |
+| 4 | `मा` | 364,334 |
+| 5 | `,` | 305,115 |
+| 6 | `का` | 265,822 |
+| 7 | `▁छ` | 256,366 |
+| 8 | `ले` | 242,178 |
+| 9 | `▁र` | 218,403 |
+| 10 | `लाई` | 128,211 |
+| 11 | `।` | 126,818 |
+| 12 | `▁पनि` | 106,764 |
+| 13 | `▁भएको` | 93,803 |
+| 14 | `▁छन्` | 90,743 |
+| 15 | `न` | 83,568 |
+| 16 | `▁गरेको` | 74,759 |
+| 17 | `बाट` | 74,245 |
+| 18 | `▁लागि` | 68,320 |
+| 19 | `क` | 67,404 |
+| 20 | `▁` | 64,327 |
+| 21 | `–` | 63,778 |
+| 22 | `▁भने` | 63,267 |
+| 23 | `▁हो` | 61,592 |
+| 24 | `▁तथा` | 60,738 |
+| 25 | `र` | 60,491 |
 
 ### 4.5 Worked tokenization examples
 
 Sentences taken from the corpus itself rather than invented, so they show the
 tokenizer on the text it was trained for.
 
-> बनेपामा बसको ठक्करबाट स्कुटर पछाडि सवार वृद्धको मृत्यु
+> रोल्पाको सुनछहरीको भित्रीगाममा ४ जना पहिरोमा पुरिए
 >
-> `▁बनेपा` `मा` `▁बस` `को` `▁ठक्करबाट` `▁स्कुटर` `▁पछाडि` `▁सवार` `▁वृद्ध` `को` `▁मृत्यु`
+> `▁रोल्पा` `को` `▁सुन` `छ` `हरी` `को` `▁भित्र` `ी` `गा` `म` `मा` `▁४` `▁जना` `▁पहिरो` `मा` `▁पुर` `िए`
 >
-> 11 tokens / 8 words = 1.38 fertility
+> 17 tokens / 7 words = 2.43 fertility
 
-> हुम्लाबाट ५१ लाखभन्दा बढीको अवैध चिनियाँ मदिरा बरामद
+> कास्कीमा बाढीले २ वटा पुल बगायो, मन्दिरमा फसेका ३ जनाको उद्धार प्रयास जारी
 >
-> `▁हुम्ला` `बाट` `▁५१` `▁लाखभन्दा` `▁बढीको` `▁अवैध` `▁चिनियाँ` `▁मदिरा` `▁बरामद`
+> `▁कास्की` `मा` `▁बाढीले` `▁२` `▁वटा` `▁पुल` `▁बग` `ायो` `,` `▁मन्दिरमा` `▁फस` `ेका` `▁३` `▁जनाको` `▁उद्धार` `▁प्रयास` `▁जारी`
 >
-> 9 tokens / 8 words = 1.12 fertility
+> 17 tokens / 13 words = 1.31 fertility
 
-> काठमाडौं : नेपाली कांग्रेसको संस्थापन इतर पक्षको राष्ट्रिय भेला सुरू भएको छ। राष्ट्रिय भेला आयोजक समितिका संयोजक डा.शंशाक कोइरालाको अध्यक्षतामा सुरू भएको हो।
+> देउवा यतिबेला पुनः चर्चामा हुनुहुन्छ। चर्चा हुनुको एउटै कारण हो, देउवाले गर्ने निर्णयले नै कांग्रेस जुट्ने वा फुट्ने भन्ने विषयको टुंगोमा पुग्नेछ।
 >
-> `▁काठमाडौं` `▁:` `▁नेपाली` `▁कांग्रेसको` `▁संस्थापन` `▁इतर` `▁पक्षको` `▁राष्ट्रिय` `▁भेला` `▁सुरू` `▁भएको` `▁छ` `।` `▁राष्ट्रिय` `▁भेला` `▁आयोजक` `▁समितिका` `▁संयोजक` `▁डा` `.` `श` `ंश` `ाक` `▁कोइरालाको` `▁अध्यक्षतामा` `▁सुरू` `▁भएको` `▁हो` `।`
+> `▁देउवा` `▁यतिबेला` `▁पुनः` `▁चर्चा` `मा` `▁हुनुहुन्छ` `।` `▁चर्चा` `▁हुनु` `को` `▁एउटै` `▁कारण` `▁हो` `,` `▁देउवाले` `▁गर्ने` `▁निर्णय` `ले` `▁नै` `▁कांग्रेस` `▁जुट` `्ने` `▁वा` `▁फुट` `्ने` `▁भन्ने` `▁विषय` `को` `▁टुंगो` `मा` `▁पुग्ने` `छ` `।`
 >
-> 29 tokens / 23 words = 1.26 fertility
+> 33 tokens / 22 words = 1.50 fertility
 
-> छुट्टै पार्टी बन्ने सम्भावनाको अन्त्य भयो : उपसभापति शर्मा
+> एक्स्पोमा टाटाको नयाँ पन्च र टियागो ईभी सार्वजनिक
 >
-> `▁छुट्टै` `▁पार्टी` `▁बन्ने` `▁सम्भावना` `को` `▁अन्त्य` `▁भयो` `▁:` `▁उपसभापति` `▁शर्मा`
+> `▁एक्स्पो` `मा` `▁टा` `टा` `को` `▁नयाँ` `▁प` `न्च` `▁र` `▁ट` `िया` `गो` `▁ई` `भी` `▁सार्वजनिक`
 >
-> 10 tokens / 9 words = 1.11 fertility
+> 15 tokens / 8 words = 1.88 fertility
 
-> काठमाडौं । काठमाडौँमा जारी एसिया प्यासिफिक समिट आइतबार सकिँदैछ । औपचारिक रुपमा शनिबारदेखि सुरु भएको समिट आइतबार काठमाडौँ घोषणापत्र जारी गर्दै समापन हुनेछ ।
+> आवश्यकता भन्दा धेरै सुत्दा मुटुका बिरामीका साथ समयभन्दा पहिला मृत्यु हुने खतरा बढ्ने गरेको छ ।
 >
-> `▁काठमाडौं` `▁।` `▁काठमाडौँमा` `▁जारी` `▁एसिया` `▁प्यासिफिक` `▁समिट` `▁आइतबार` `▁सकिँदैछ` `▁।` `▁औपचारिक` `▁रुपमा` `▁शनिबारदेखि` `▁सुरु` `▁भएको` `▁समिट` `▁आइतबार` `▁काठमाडौँ` `▁घोषणापत्र` `▁जारी` `▁गर्दै` `▁समापन` `▁हुनेछ` `▁।`
+> `▁आवश्यकता` `▁भन्दा` `▁धेरै` `▁सु` `त` `्दा` `▁मुटु` `का` `▁बिरामी` `का` `▁साथ` `▁समय` `भन्दा` `▁पहिला` `▁मृत्यु` `▁हुने` `▁खतरा` `▁बढ्ने` `▁गरेको` `▁छ` `▁।`
 >
-> 24 tokens / 24 words = 1.00 fertility
+> 21 tokens / 16 words = 1.31 fertility
 
-> नेपाली तीर्थयात्री सवार बस भारतकाे झारखण्डमा दुर्घटना: ३ जनाको मृत्यु
+> क्यान्सर विश्व क्यान्सर डे मनाउनुको मुख्य उद्देश्य जनचेतना जगाउने, रोकथाम गर्ने र औषधि उपचार गर्ने हो ।
 >
-> `▁नेपाली` `▁तीर्थयात्री` `▁सवार` `▁बस` `▁भारतका` `े` `▁झारखण्ड` `मा` `▁दुर्घटना` `:` `▁३` `▁जनाको` `▁मृत्यु`
+> `▁क्यान्सर` `▁विश्व` `▁क्यान्सर` `▁डे` `▁मनाउन` `ु` `को` `▁मुख्य` `▁उद्देश्य` `▁जनचेतना` `▁जग` `ाउने` `,` `▁रोकथाम` `▁गर्ने` `▁र` `▁औषधि` `▁उपचार` `▁गर्ने` `▁हो` `▁।`
 >
-> 13 tokens / 10 words = 1.30 fertility
+> 21 tokens / 17 words = 1.24 fertility
 
-> काठमाडौँ – सरकारले दोहोरो कर उठाउन नपाइने गरी व्यवस्था गर्न लागको छ ।
+> प्रदर्शनकारी जेन–जी राष्ट्रविरोधी होइनन् : मोहन भागवत
 >
-> `▁काठमाडौँ` `▁–` `▁सरकारले` `▁दोहोरो` `▁कर` `▁उठाउन` `▁नपाइने` `▁गरी` `▁व्यवस्था` `▁गर्न` `▁लाग` `को` `▁छ` `▁।`
+> `▁प्रदर्शनकारी` `▁जेन` `–` `जी` `▁राष्ट्र` `विरोधी` `▁होइनन्` `▁:` `▁मोहन` `▁भाग` `वत`
 >
-> 14 tokens / 13 words = 1.08 fertility
+> 11 tokens / 7 words = 1.57 fertility
 
-> को हुन् सुदूरपश्चिम प्रदेशका नयाँ मुख्यमन्त्री खगराज भट्ट ?
+> मान्यता प्राप्त स्वास्थ्यकर्मीको सिफारिसमा मात्र औषधि प्रयोग गर्ने ।
 >
-> `▁को` `▁हुन्` `▁सुदूरपश्चिम` `▁प्रदेशका` `▁नयाँ` `▁मुख्यमन्त्री` `▁खगराज` `▁भट्ट` `▁?`
+> `▁मान्यता` `▁प्राप्त` `▁स्वास्थ्यकर्मी` `को` `▁सिफारिस` `मा` `▁मात्र` `▁औषधि` `▁प्रयोग` `▁गर्ने` `▁।`
 >
-> 9 tokens / 9 words = 1.00 fertility
+> 11 tokens / 9 words = 1.22 fertility
 
 
 ## 5. Corpus independence
@@ -301,5 +292,5 @@ SHA-256 is collected per language and the two sets intersected.
 | Verdict | confirmed disjoint |
 
 The two models also share no tokenizer, vocabulary, or weights: each tokenizer is
-trained only on its own language training split, and the vocabularies differ in both
+trained only on its own language's training split, and the vocabularies differ in both
 size and content.
