@@ -17,3 +17,6 @@ __pycache__/
 # Tokenizer *.model and *.vocab are deliberately NOT ignored: they are Phase 1
 # deliverables 6 and 7 (~1 MB each), committed under hindi/tokenizer/ and
 # nepali/tokenizer/.
+
+# Persistent cross-session AI assistant context -- local only, not a deliverable.
+CLAUDE.md
