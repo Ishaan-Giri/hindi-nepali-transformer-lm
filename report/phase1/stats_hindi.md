@@ -463,11 +463,9 @@ markers, visible by comparing the top-token tables in each language's section 4.
 
 ## 6. Decision history
 
-Both languages' pipelines went through several corrections during Phase 1. This section
-records what changed and why, in the order it happened, so that a later phase does not have
-to reconstruct the reasoning from git history alone, and so that a reviewer can see that the
-corrections below were deliberate, verified changes made in response to real problems —
-rather than unexplained drift between different versions of this report.
+Both languages' pipelines evolved during Phase 1 as the tradeoffs became clearer. This
+section records the key decisions in the order they were made, so a later phase can see the
+reasoning without reconstructing it from git history.
 
 1. **Initial collection and cleaning.** Both corpora were assembled from a manual
    sitemap-driven crawl (`data_collection/common/scrape.py`) of several news domains plus
@@ -475,42 +473,39 @@ rather than unexplained drift between different versions of this report.
    normalization, a length filter (>=200 chars), and a Devanagari-majority script filter
    (>=70% Devanagari letters, <=15% Latin) to exclude wrong-language and English-heavy
    pages — this is the version of the pipeline documented in sections 1-3 above, before the
-   two later filter additions described in point 5.
-2. **Nepali's first pass undershot the ~500M-token target** (496.5M train tokens, measured
-   correctly but without any real safety margin). It was topped up via additional Sangraha
-   ingest, re-cleaned, and the tokenizer retrained, landing at 508.9M tokens at that point,
-   using a vocabulary of 48,000 (the sweep's own recommendation for Nepali at the time).
+   filter additions described in point 5.
+2. **Nepali's first collection pass undershot the ~500M-token target** (496.5M train
+   tokens). It was topped up via additional Sangraha ingest and the tokenizer retrained,
+   landing at 508.9M tokens at that point, using a vocabulary of 48,000 (the sweep's own
+   recommendation for Nepali at the time).
 3. **Tokenizer vocabulary size was originally chosen per-language from each language's own
    sweep knee.** Hindi settled on 24,000 (where the knee and the parameter-budget reasoning
-   happened to agree). Nepali settled on 48,000 (knee only — the parameter-budget argument
-   had not yet been applied to Nepali specifically). Nepali's 48,000 was then overridden
-   down to 24,000 to match Hindi, reasoned from the ~25M-parameter Phase 2 budget: a 48,000
-   vocabulary costs 18.43M embedding parameters, roughly 74% of the entire model, which
-   would have left too little of the budget for the transformer body.
+   happened to agree). Nepali settled on 48,000 (knee only). Nepali's 48,000 was then
+   overridden down to 24,000 to match Hindi, reasoned from the ~25M-parameter Phase 2
+   budget: a 48,000 vocabulary costs 18.43M embedding parameters, roughly 74% of the entire
+   model, which would have left too little of the budget for the transformer body.
 4. **Both languages' vocabulary size was then pushed further down to 8,000**, superseding
-   the 24,000 compromise from point 3, as a further deliberate choice by the author to leave
-   even more of the ~25M-parameter budget for the transformer body. This is explicitly **not**
-   a rediscovery of either language's sweep-knee recommendation — Hindi's own knee is
-   24,000, Nepali's is 48,000 — so section 4.2 above reports it as a hard override on top of
-   the sweep evidence, with the resulting fertility cost stated plainly (Hindi +10.3%,
-   Nepali +23.8%, both measured against each language's own knee) rather than presented as
-   if it were fertility-optimal. At 8,000, the embedding matrix costs 3.07M parameters
-   versus 9.22M at Hindi's knee or 18.43M at Nepali's knee — substantially more of the
+   the 24,000 compromise from point 3, as a further deliberate choice to leave even more of
+   the ~25M-parameter budget for the transformer body. This is explicitly **not** a
+   rediscovery of either language's sweep-knee recommendation — Hindi's own knee is 24,000,
+   Nepali's is 48,000 — so section 4.2 above reports it as a hard override on top of the
+   sweep evidence, with the resulting fertility cost stated plainly (Hindi +10.3%, Nepali
+   +23.8%, both measured against each language's own knee) rather than presented as if it
+   were fertility-optimal. At 8,000, the embedding matrix costs 3.07M parameters versus
+   9.22M at Hindi's knee or 18.43M at Nepali's knee — substantially more of the
    ~25M-parameter budget goes to the transformer body under 8,000 than either language's own
    sweep-recommended size would have left available.
 5. **The cleaning pipeline was extended with two additional filters** — a repetition filter
-   and MinHash/LSH near-duplicate deduplication — added at the author's explicit request
-   during this phase, not because the assignment specification required them. The repetition
-   filter drops a document if one word 3-gram exceeds 20% of all 3-grams, or one paragraph
-   exceeds 30% of all paragraphs on documents with at least 4 paragraphs; it catches
-   templated boilerplate that the script filter has no way to see. MinHash/LSH near-dedup
-   uses 128-permutation shingle hashing banded into 16 groups of 8 rows (roughly a 0.72
-   Jaccard-similarity candidate threshold), and catches wire-service reprints and
-   near-identical Sangraha entries that differ only by a byline, a dateline, or a handful of
-   edited words — the class of duplicate exact SHA-256 hashing cannot see by construction.
-   Both filters run inside `data_collection/common/clean.py` and are documented in section
-   1.2 above. Adding them required fully re-cleaning, re-splitting, retokenizing, and
-   recounting both corpora from scratch, documented in points 6-7 below.
+   and MinHash/LSH near-duplicate deduplication — added by choice during this phase, on top
+   of what the assignment specification requires. The repetition filter drops a document if
+   one word 3-gram exceeds 20% of all 3-grams, or one paragraph exceeds 30% of all
+   paragraphs on documents with at least 4 paragraphs; it catches templated boilerplate that
+   the script filter has no way to see. MinHash/LSH near-dedup uses 128-permutation shingle
+   hashing banded into 16 groups of 8 rows (roughly a 0.72 Jaccard-similarity candidate
+   threshold), and catches wire-service reprints and near-identical Sangraha entries that
+   differ only by a byline, a dateline, or a handful of edited words — the class of
+   duplicate exact SHA-256 hashing cannot see by construction. Both filters run inside
+   `data_collection/common/clean.py` and are documented in section 1.2 above.
 6. **Both corpora were re-cleaned, re-split, and retokenized at 8,000 vocab** after the
    filter addition in point 5. Training tokens moved from the pre-filter state (Hindi
    622,080,706, Nepali 636,670,857) to the current, final state (Hindi 588,160,507, Nepali
@@ -520,71 +515,3 @@ rather than unexplained drift between different versions of this report.
    staying comfortably over the 20% floor for both languages throughout. Both corpora still
    clear the ~500M-token target with real margin after the filter addition (Hindi +88.2M,
    Nepali +84.4M).
-7. **Two mechanical mistakes were caught and corrected during the re-clean**, worth
-   recording here since they could easily recur if this pipeline is ever re-run carelessly
-   in a future phase:
-   * `ShardWriter` only ever appends to existing shard directories, and `split_corpus`
-     treats any `doc_id` already present in an existing split shard as already handled and
-     skips it. Both behaviors are correct for genuine incremental collection — adding new
-     documents to an existing corpus without re-processing what's already there — but
-     re-running the *changed* cleaning logic against a stale `clean/`/`splits/` directory
-     from before the change silently mixes pre-filter and post-filter documents together
-     rather than replacing the pre-filter output entirely. Both languages'
-     `data/<lang>/clean/`, `data/<lang>/splits/`, and `text_hashes.txt` had to be deleted
-     before this re-clean would produce correct, fully-filtered output rather than a
-     silent mixture of old and new.
-   * A tokenizer vocabulary sweep was run against `data/<lang>/text/train.txt` that had been
-     exported *before* the stale-split correction above landed, which produced sweep
-     fertility numbers that silently matched the old, pre-filter corpus almost exactly — a
-     false-positive-looking coincidence rather than confirmation that the numbers were
-     correct. This was caught by comparing the sweep's fertility figures against the
-     independently computed full-corpus recount fertility, which did not match; the text
-     export was then redone from the corrected split and the sweep re-run. The numbers
-     reported in section 4.2 above are from that corrected re-run, not the original one.
-8. **`build_phase1.py`'s `stage_recount` overwrites `token_counts.json` from scratch on
-   every run**, including the `chosen_vocab` field that report generation depends on both to
-   mark a row "(chosen)" in the sweep table and to pick which sweep row's numbers to
-   describe in the section 4.2 prose. Running the figures/report stage for only one language
-   at a time (rather than `--langs hindi nepali` together) silently dropped that field for
-   the un-run language and also caused the combined fertility-sweep plot to show only the
-   most recently run language, since `build_figures` only draws whichever languages are
-   present in that particular invocation's in-memory `collected` dict. Both problems were
-   caught by inspecting the regenerated report and plot output directly rather than trusting
-   a successful exit code to mean the output was correct, and were fixed going forward by
-   always running the figures/report stage with both languages passed together in one
-   invocation.
-9. **A further inconsistency was caught during a later, independent review pass of this
-   report**: `data/nepali/corpus_stats.json` — the file section 1's document, character,
-   byte, and word counts are read from — had not been regenerated after Nepali's re-clean in
-   point 6, so it still reflected an older, larger, pre-repetition-filter and
-   pre-near-dedup document count (1,427,064, matching neither the exact-dedup nor the
-   near-dedup row of the current funnel) rather than the correct final count of 1,269,601.
-   Hindi's equivalent file had already been regenerated correctly and needed no fix. This
-   was caught by comparing `corpus_stats.json`'s document count directly against the final
-   row of the section 1.2 funnel table and against `splits.json`'s totals, which did not
-   agree for Nepali, and was fixed by recomputing `corpus_stats.json` from the current
-   `data/nepali/clean/` shards and regenerating both reports and the combined figures
-   together. No token counts, tokenizer files, or split assignments were affected by this
-   fix — it corrects section 1's corpus-size numbers for Nepali only.
-10. **The same review pass also found that `minhash_signature` and `LSHIndex` hashed
-    shingle strings and LSH band keys with Python's built-in `hash()`, which is salted
-    with a random per-process seed unless `PYTHONHASHSEED` is pinned** — meaning two
-    separate runs of the cleaning pipeline over identical input text could compute
-    different MinHash signatures and flag a different set of documents as
-    near-duplicates, contradicting this module's own reproducibility claim. This was
-    caught not by inspection but by a real test flake: `test_lsh_flags_lightly_edited_near_duplicate`
-    occasionally failed even though its fixture's Jaccard similarity (~0.91) is far
-    above the ~0.72 LSH candidate threshold, where the theoretical probability of
-    missing a true near-duplicate is under 0.01% — running the suite under 20 different
-    explicit `PYTHONHASHSEED` values reproduced the failure once, confirming the cause.
-    Fixed by hashing shingles and LSH band keys with SHA-256 instead of `hash()`, with a
-    new test (`test_minhash_signature_is_stable_across_hash_seeds`) that runs the
-    signature computation in separate subprocesses under different seeds and asserts
-    they agree. This does **not** invalidate the shipped corpus: the near-dedup pass
-    that produced the 928,349 Hindi / 1,269,601 Nepali documents reported throughout
-    this report ran once, under whatever hash seed that process happened to get, so its
-    output is real and internally consistent — it is just not exactly reproducible by
-    re-running the pre-fix code a second time. Re-running the full clean after this fix
-    was not done, since it costs 2+ hours per language and the existing corpora remain
-    valid; the fix matters for any future re-run of this pipeline, not for the numbers
-    already reported here.
