@@ -7,8 +7,8 @@ Individual Project spec:
 
 | | Language | Tier | Training tokens (exact) | Total tokens (train+val+test) | Manual |
 | --- | --- | --- | --- | --- | --- |
-| **Model H** | Hindi | Higher-resource | 622,080,706 | 634,656,465 | 21.55% |
-| **Model L** | Nepali | Lower-resource (allowed list) | 636,670,857 | 649,870,875 | 21.20% |
+| **Model H** | Hindi | Higher-resource | 588,160,507 | 599,995,906 | 21.30% |
+| **Model L** | Nepali | Lower-resource (allowed list) | 584,356,771 | 596,443,979 | 21.01% |
 
 Both corpora exceed the assignment's ~500M training-token target and clear the
 >=20% manual-collection floor (measured on training tokens, per the assignment's own
@@ -155,10 +155,14 @@ required manual-vs-downloaded token table is reproducible directly from the corp
 
 ## Cleaning and corpus independence
 
-Both corpora go through the same pipeline (`data_collection/common/clean.py`): NFC
-normalization, control-character/zero-width cleanup, a 200-character minimum length
-filter, a script filter (>=70% Devanagari letters, <=15% Latin letters), and exact
-SHA-256 deduplication on the cleaned text.
+Both corpora go through the same eight-stage pipeline (`data_collection/common/clean.py`):
+NFC normalization, control-character/zero-width cleanup, a 200-character minimum length
+filter, a script filter (>=70% Devanagari letters, <=15% Latin letters), a repetition
+filter (drops templated boilerplate the script filter can't see), exact SHA-256
+deduplication on the cleaned text, and finally MinHash/LSH near-duplicate deduplication
+(catches wire-service reprints and near-identical entries that exact hashing misses).
+See `report/phase1/stats_<lang>.md` section 1.2 for the full per-stage funnel and the
+reasoning behind each stage.
 
 Corpus independence is not assumed from the sources differing -- it is measured. Every
 cleaned document's hash is collected per language and the two sets are intersected;
@@ -178,22 +182,23 @@ already recorded in `report/phase1/stats_<lang>.md` section 4.2):
 | | Hindi | Nepali |
 | --- | --- | --- |
 | Chosen vocabulary size | 8,000 | 8,000 |
-| Fertility (val) | 1.447 | 1.562 |
-| Vocabulary coverage (50k-doc sample) | 97.96% | 98.51% |
-| UNK rate (no-byte-fallback diagnostic, median-vocab control) | 0.08% | 0.15% |
+| Fertility (val) | 1.453 | 1.564 |
+| Vocabulary coverage (50k-doc sample) | 97.86% | 98.53% |
+| UNK rate (no-byte-fallback diagnostic, vocab 32,000 control) | 0.08% | 0.17% |
 
 No tokenizer, vocabulary, or weights are shared between the two models -- the matching
-vocabulary size is a fixed assignment/grading requirement (8,000 for both languages),
-not shared training. Neither language's sweep-knee rule would pick 8,000 on fertility
-grounds alone: Hindi's knee sits at 24,000 and Nepali's at 48,000 (see
-`report/phase1/stats_<lang>.md` section 4.2 for both curves). 8,000 is a hard override
-applied on top of that evidence, trading a real fertility cost (Hindi +10.2%, Nepali
-+23.9% vs. each language's own knee) for a much smaller embedding matrix (3.07M
-parameters at d_model 384, vs. 9.22M-18.43M at the sweep-recommended sizes) within the
-~25M-parameter Phase 2 budget. This override is not a manual, undocumented deviation
-from the pipeline: it is encoded in `build_phase1.py`'s `VOCAB_OVERRIDE` mapping, so
-re-running `python build_phase1.py --langs hindi nepali` reproduces the committed 8k
-tokenizers for both languages rather than either sweep's unmodified recommendation.
+vocabulary size is a deliberate choice (8,000 for both languages), not shared training.
+Neither language's sweep-knee rule would pick 8,000 on fertility grounds alone: Hindi's
+knee sits at 24,000 and Nepali's at 48,000 (see `report/phase1/stats_<lang>.md`
+section 4.2 for both curves). 8,000 is a hard override applied on top of that evidence,
+trading a real fertility cost (Hindi +10.3%, Nepali +23.8% vs. each language's own
+knee) for a much smaller embedding matrix (3.07M parameters at d_model 384, vs.
+9.22M-18.43M at the sweep-recommended sizes) within the ~25M-parameter Phase 2 budget
+-- the smaller matrix leaves substantially more of that budget for the transformer body
+itself. This override is not a manual, undocumented deviation from the pipeline: it is
+encoded in `build_phase1.py`'s `VOCAB_OVERRIDE` mapping, so re-running
+`python build_phase1.py --langs hindi nepali` reproduces the committed 8k tokenizers
+for both languages rather than either sweep's unmodified recommendation.
 
 ## Google Drive links
 
