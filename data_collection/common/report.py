@@ -54,7 +54,7 @@ def render_corpus_section(lang: str, corpus: dict, filters: dict) -> str:
         )
     ]
 
-    kept = filters["after_dedup"]
+    kept = filters.get("after_near_dedup", filters["after_dedup"])
     total = filters["input_docs"]
     funnel_rows = [
         ["Collected", f"{total:,}", "-", "raw scraped + downloaded documents"],
@@ -77,10 +77,22 @@ def render_corpus_section(lang: str, corpus: dict, filters: dict) -> str:
             "wrong-language and English-heavy pages",
         ],
         [
+            "Not repetitive (n-gram/paragraph)",
+            f"{filters['after_repetition']:,}",
+            f"{filters['after_script'] - filters['after_repetition']:,}",
+            "templated boilerplate: repeated phrase or duplicated paragraph block",
+        ],
+        [
             "Exact dedup on text_sha256",
-            f"{kept:,}",
-            f"{filters['after_script'] - kept:,}",
+            f"{filters['after_dedup']:,}",
+            f"{filters['after_repetition'] - filters['after_dedup']:,}",
             "duplicates, including ones created by normalization",
+        ],
+        [
+            "Near-dedup (MinHash/LSH)",
+            f"{kept:,}",
+            f"{filters['after_dedup'] - kept:,}",
+            "lightly-edited reprints and near-identical documents exact hashing misses",
         ],
     ]
 
@@ -127,10 +139,22 @@ memory:
 5. **Script filter.** A document must be at least 70% Devanagari by letter and at most
    15% Latin. Ratios are computed over letters only, so a page full of numerals is not
    judged less in-language than it is.
-6. **Exact deduplication** on the SHA-256 of the *cleaned* text, shared across the
+6. **Repetition filter.** A document is dropped if one word 3-gram makes up more than
+   20% of all 3-grams in the document, or one paragraph makes up more than 30% of all
+   paragraphs (on documents with at least 4 paragraphs). This catches templated
+   boilerplate -- a repeated share-bar phrase, a duplicated disclaimer block -- that
+   the script filter cannot see, since it only measures the *ratio* of Devanagari
+   letters, not whether the text repeats itself.
+7. **Exact deduplication** on the SHA-256 of the *cleaned* text, shared across the
    scraped and downloaded portions, so a document appearing in both is kept once.
    Hashing after normalization also catches near-duplicates that differ only in
    encoding.
+8. **Near-duplicate deduplication (MinHash/LSH).** Documents are shingled into
+   overlapping 3-word windows, summarized as a 128-permutation MinHash signature, and
+   banded into 16 groups of 8 rows for locality-sensitive hashing; any document sharing
+   a band with an already-kept document is dropped. This catches wire-service reprints
+   and near-identical entries (a changed byline, a swapped word) that exact SHA-256
+   hashing -- which only catches byte-for-byte identical text -- misses entirely.
 
 {_table(['Stage', 'Documents remaining', 'Removed', 'What this removes'], funnel_rows)}
 

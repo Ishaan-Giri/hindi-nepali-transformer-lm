@@ -49,7 +49,9 @@ def plot_filter_funnel(stats_by_lang: dict[str, dict], out_path: Path) -> Path:
         ("after_empty", "Non-empty\nafter NFC"),
         ("after_length", f"≥200 chars"),
         ("after_script", "Devanagari\n≥0.70"),
-        ("after_dedup", "Deduplicated"),
+        ("after_repetition", "Not\nrepetitive"),
+        ("after_dedup", "Exact\ndedup"),
+        ("after_near_dedup", "Near-dedup\n(MinHash/LSH)"),
     ]
     fig, ax = plt.subplots(figsize=_FIGSIZE)
     width = 0.38
