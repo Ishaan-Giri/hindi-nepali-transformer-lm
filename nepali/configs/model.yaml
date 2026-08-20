@@ -1,0 +1,23 @@
+# Model L (Nepali) architecture config.
+# Same shape as Hindi's config (hindi/configs/model.yaml) since both
+# tokenizers were fixed at vocab_size=8000 in Phase 1 -- but the two models
+# never share weights, only this shape choice.
+
+language: nepali
+tokenizer_path: nepali/tokenizer/nepali_tokenizer.model
+
+vocab_size: 8000
+d_model: 512
+n_layers: 8
+n_heads: 8
+d_ff: 1536
+max_seq_len: 512
+dropout: 0.1
+attn_dropout: 0.1
+
+# ~25.35M trainable params (tied input/output embeddings):
+#   token_emb (tied):  8000 * 512            = 4,096,000
+#   pos_emb:            512 * 512            =   262,144
+#   8 blocks:           8 * (4*512*512 + 2*512*1536 + 4*512) = 20,987,904
+#   final_ln:           2 * 512              =     1,024
+#   total                                    ~= 25,347,072
