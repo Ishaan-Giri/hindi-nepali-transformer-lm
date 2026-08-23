@@ -7,6 +7,7 @@ numpy==2.5.2
 pandas==3.0.5
 pytest==9.1.1
 PyYAML==6.0.3
+sacrebleu==2.6.0
 scikit-learn==1.9.0
 sentencepiece==0.2.2
 torch==2.13.0
