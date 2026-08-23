@@ -41,14 +41,40 @@ def build_lr_scheduler(
     """
 
     def lr_lambda(step: int) -> float:
+        # `step` is LambdaLR's 0-based counter, consulted *before* optimizer
+        # step number `step + 1` runs. Using `(step + 1) / warmup_steps`
+        # rather than `step / warmup_steps` matters: the latter makes the
+        # very first optimizer step run at exactly LR 0, i.e. a wasted
+        # no-op update, and only reaches peak LR one step late.
         if step < warmup_steps:
-            return step / max(1, warmup_steps)
+            return (step + 1) / max(1, warmup_steps)
         progress = (step - warmup_steps) / max(1, total_steps - warmup_steps)
         progress = min(1.0, progress)
         cosine = 0.5 * (1 + torch.cos(torch.tensor(progress * 3.141592653589793)).item())
         return min_lr_ratio + (1 - min_lr_ratio) * cosine
 
     return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
+
+
+def build_param_groups(model: torch.nn.Module, weight_decay: float) -> list[dict]:
+    """Split parameters into decayed and non-decayed groups.
+
+    Weight decay belongs on the weight matrices (embeddings, attention and
+    FFN projections) but not on LayerNorm gains/biases or any bias vector:
+    decaying a LayerNorm's learned gain toward zero directly fights the
+    normalization it is supposed to perform, and biases have no
+    scale-regularization rationale. Applying one blanket `weight_decay` to
+    `model.parameters()` silently does both.
+
+    Tensors are classified by dimensionality (>=2 -> matrix -> decay) rather
+    than by name matching, so the rule keeps working if layers are renamed.
+    """
+    decay_params = [p for p in model.parameters() if p.requires_grad and p.dim() >= 2]
+    no_decay_params = [p for p in model.parameters() if p.requires_grad and p.dim() < 2]
+    return [
+        {"params": decay_params, "weight_decay": weight_decay},
+        {"params": no_decay_params, "weight_decay": 0.0},
+    ]
 
 
 @torch.no_grad()
@@ -66,6 +92,36 @@ def evaluate(model: TransformerLM, val_loader, device: torch.device, max_batches
             break
     model.train()
     return total_loss / max(1, n_batches)
+
+
+#: Config fields that define the shape of the run itself. Changing any of
+#: them partway through means the resumed half is a different experiment from
+#: the first half -- most importantly `total_steps` and `warmup_steps`, which
+#: define the LR curve, and the model dims, which must match the saved weights.
+_RESUME_CRITICAL_FIELDS = ("model", "total_steps", "warmup_steps", "peak_lr", "grad_accum_steps")
+
+
+def _check_resume_config_matches(saved: dict, current: dict, checkpoint_path: Path) -> None:
+    """Refuse to resume when the run's defining hyperparameters have changed.
+
+    Without this check a resumed run silently continues on a *different* LR
+    schedule (e.g. relaunching with a different --total-steps re-shapes the
+    cosine decay), producing a training curve that no single config
+    describes and that nothing in the logs would flag.
+    """
+    mismatches = [
+        f"  {field}: checkpoint has {saved.get(field)!r}, this run passed {current.get(field)!r}"
+        for field in _RESUME_CRITICAL_FIELDS
+        if saved.get(field) != current.get(field)
+    ]
+    if mismatches:
+        raise ValueError(
+            f"cannot resume from {checkpoint_path}: run configuration changed.\n"
+            + "\n".join(mismatches)
+            + "\n\nRelaunch with the original values, or start a fresh run in a new "
+            "--checkpoint-dir. (Fields that may safely differ across a resume: "
+            "batch_size, seed, and all logging/eval/save intervals.)"
+        )
 
 
 def train(args: argparse.Namespace) -> None:
@@ -94,7 +150,7 @@ def train(args: argparse.Namespace) -> None:
     ).to(device)
 
     optimizer = torch.optim.AdamW(
-        model.parameters(), lr=args.peak_lr, betas=(0.9, 0.95), weight_decay=args.weight_decay
+        build_param_groups(model, args.weight_decay), lr=args.peak_lr, betas=(0.9, 0.95)
     )
     scheduler = build_lr_scheduler(optimizer, args.warmup_steps, args.total_steps)
 
@@ -113,6 +169,7 @@ def train(args: argparse.Namespace) -> None:
     latest = find_latest_checkpoint(checkpoint_dir)
     if latest is not None:
         state = load_checkpoint(latest, model, optimizer, scheduler, map_location=device)
+        _check_resume_config_matches(state["config"], run_config, latest)
         start_step = state["step"]
         rng_state = state["extra"].get("rng_state")
         if rng_state is not None:
@@ -139,7 +196,6 @@ def train(args: argparse.Namespace) -> None:
     last_log_time = time.time()
 
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    log_file = open(log_path, "a")
 
     # NOTE on resume fidelity: a resumed run always restarts the training
     # DataLoader from the first document in `--train-shards`, not from
@@ -156,62 +212,68 @@ def train(args: argparse.Namespace) -> None:
     train_iter = iter(train_loader)
     optimizer.zero_grad()
 
-    while step < args.total_steps:
-        for micro_step in range(args.grad_accum_steps):
-            try:
-                input_ids, targets = next(train_iter)
-            except StopIteration:
-                # Epoch boundary: PackedTokenDataset re-reads the shard
-                # directory from the start on the next iteration.
-                train_iter = iter(train_loader)
-                input_ids, targets = next(train_iter)
+    # `with` rather than a bare open()/close() pair: on a Colab interruption
+    # (KeyboardInterrupt, OOM kill of a child worker, any exception) the log
+    # file must still be flushed and closed, otherwise the final buffered
+    # log lines -- exactly the ones describing what happened just before the
+    # failure -- are lost.
+    with open(log_path, "a") as log_file:
 
-            input_ids, targets = input_ids.to(device), targets.to(device)
-            _, loss = model(input_ids, targets)
-            (loss / args.grad_accum_steps).backward()
-            accum_loss += loss.item()
-            accum_count += 1
-
-        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-        optimizer.step()
-        scheduler.step()
-        optimizer.zero_grad()
-        step += 1
-
-        if step % args.log_every == 0:
-            mean_loss = accum_loss / max(1, accum_count)
-            accum_loss, accum_count = 0.0, 0
-            now = time.time()
-            record = {
-                "step": step,
-                "train_loss": mean_loss,
-                "lr": scheduler.get_last_lr()[0],
-                "seconds_per_log_interval": now - last_log_time,
-            }
-            last_log_time = now
-            print(json.dumps(record), flush=True)
-            log_file.write(json.dumps(record) + "\n")
+        def log_record(record: dict) -> None:
+            """Emit one JSONL record to both stdout and the run's log file."""
+            line = json.dumps(record)
+            print(line, flush=True)
+            log_file.write(line + "\n")
             log_file.flush()
 
-        if step % args.eval_every == 0 or step == args.total_steps:
-            val_loss = evaluate(model, val_loader, device, args.eval_batches)
-            record = {"step": step, "val_loss": val_loss}
-            print(json.dumps(record), flush=True)
-            log_file.write(json.dumps(record) + "\n")
-            log_file.flush()
+        while step < args.total_steps:
+            for micro_step in range(args.grad_accum_steps):
+                try:
+                    input_ids, targets = next(train_iter)
+                except StopIteration:
+                    # Epoch boundary: PackedTokenDataset re-reads the shard
+                    # directory from the start on the next iteration.
+                    train_iter = iter(train_loader)
+                    input_ids, targets = next(train_iter)
 
-        if step % args.save_every == 0 or step == args.total_steps:
-            ckpt_path = checkpoint_dir / f"step_{step}.pt"
-            save_checkpoint(
-                ckpt_path, model, optimizer, scheduler, step, run_config,
-                extra={"rng_state": torch.get_rng_state()},
-            )
-            print(f"saved checkpoint: {ckpt_path}", flush=True)
+                input_ids, targets = input_ids.to(device), targets.to(device)
+                _, loss = model(input_ids, targets)
+                (loss / args.grad_accum_steps).backward()
+                accum_loss += loss.item()
+                accum_count += 1
 
-        if step >= args.total_steps:
-            break
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            optimizer.step()
+            scheduler.step()
+            optimizer.zero_grad()
+            step += 1
 
-    log_file.close()
+            if step % args.log_every == 0:
+                mean_loss = accum_loss / max(1, accum_count)
+                accum_loss, accum_count = 0.0, 0
+                now = time.time()
+                log_record(
+                    {
+                        "step": step,
+                        "train_loss": mean_loss,
+                        "lr": scheduler.get_last_lr()[0],
+                        "seconds_per_log_interval": now - last_log_time,
+                    }
+                )
+                last_log_time = now
+
+            if step % args.eval_every == 0 or step == args.total_steps:
+                log_record(
+                    {"step": step, "val_loss": evaluate(model, val_loader, device, args.eval_batches)}
+                )
+
+            if step % args.save_every == 0 or step == args.total_steps:
+                ckpt_path = checkpoint_dir / f"step_{step}.pt"
+                save_checkpoint(
+                    ckpt_path, model, optimizer, scheduler, step, run_config,
+                    extra={"rng_state": torch.get_rng_state()},
+                )
+                print(f"saved checkpoint: {ckpt_path}", flush=True)
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
