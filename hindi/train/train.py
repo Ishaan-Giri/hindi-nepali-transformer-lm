@@ -78,14 +78,17 @@ def build_param_groups(model: torch.nn.Module, weight_decay: float) -> list[dict
 
 
 @torch.no_grad()
-def evaluate(model: TransformerLM, val_loader, device: torch.device, max_batches: int) -> float:
+def evaluate(
+    model: TransformerLM, val_loader, device: torch.device, max_batches: int, use_amp: bool = False
+) -> float:
     """Mean cross-entropy loss over up to `max_batches` validation batches."""
     model.eval()
     total_loss = 0.0
     n_batches = 0
     for input_ids, targets in val_loader:
         input_ids, targets = input_ids.to(device), targets.to(device)
-        _, loss = model(input_ids, targets)
+        with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
+            _, loss = model(input_ids, targets)
         total_loss += loss.item()
         n_batches += 1
         if n_batches >= max_batches:
@@ -154,6 +157,14 @@ def train(args: argparse.Namespace) -> None:
     )
     scheduler = build_lr_scheduler(optimizer, args.warmup_steps, args.total_steps)
 
+    # AMP (fp16 autocast + gradient scaling) matters most on a free-tier T4:
+    # it roughly halves activation memory and uses the GPU's fp16 tensor
+    # cores, which is the difference between fitting this model/batch size
+    # on 15GB VRAM or not. Disabled by default and a no-op on CPU regardless
+    # of the flag, since CPU autocast+GradScaler is unsupported/pointless.
+    use_amp = args.amp and device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+
     run_config = {
         "model": model_cfg,
         "peak_lr": args.peak_lr,
@@ -178,6 +189,12 @@ def train(args: argparse.Namespace) -> None:
             # replaying the same sequence of draws already consumed before
             # the checkpoint was written.
             torch.set_rng_state(rng_state.cpu())
+        scaler_state = state["extra"].get("scaler_state")
+        if scaler_state is not None and use_amp:
+            # Restores the scale factor GradScaler had converged to, so a
+            # resumed run doesn't repeat the initial ramp-up/down cycle it
+            # takes to find a stable loss-scale.
+            scaler.load_state_dict(scaler_state)
         print(f"resumed from {latest} at step {start_step}", flush=True)
     else:
         print("no checkpoint found, starting from scratch", flush=True)
@@ -237,13 +254,24 @@ def train(args: argparse.Namespace) -> None:
                     input_ids, targets = next(train_iter)
 
                 input_ids, targets = input_ids.to(device), targets.to(device)
-                _, loss = model(input_ids, targets)
-                (loss / args.grad_accum_steps).backward()
+                with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
+                    _, loss = model(input_ids, targets)
+                    scaled_loss = loss / args.grad_accum_steps
+                # GradScaler multiplies the loss before backward so fp16
+                # gradients don't underflow to zero; disabled (use_amp=False)
+                # this is a plain no-op backward.
+                scaler.scale(scaled_loss).backward()
                 accum_loss += loss.item()
                 accum_count += 1
 
+            # Gradients must be unscaled before clipping -- clipping the
+            # still-scaled gradients against max_norm=1.0 would clip almost
+            # everything, since the scaled gradients are ~2^16x too large.
+            # scaler.unscale_ is a no-op when use_amp is False.
+            scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-            optimizer.step()
+            scaler.step(optimizer)
+            scaler.update()
             scheduler.step()
             optimizer.zero_grad()
             step += 1
@@ -264,14 +292,20 @@ def train(args: argparse.Namespace) -> None:
 
             if step % args.eval_every == 0 or step == args.total_steps:
                 log_record(
-                    {"step": step, "val_loss": evaluate(model, val_loader, device, args.eval_batches)}
+                    {
+                        "step": step,
+                        "val_loss": evaluate(model, val_loader, device, args.eval_batches, use_amp),
+                    }
                 )
 
             if step % args.save_every == 0 or step == args.total_steps:
                 ckpt_path = checkpoint_dir / f"step_{step}.pt"
                 save_checkpoint(
                     ckpt_path, model, optimizer, scheduler, step, run_config,
-                    extra={"rng_state": torch.get_rng_state()},
+                    extra={
+                        "rng_state": torch.get_rng_state(),
+                        "scaler_state": scaler.state_dict() if use_amp else None,
+                    },
                 )
                 print(f"saved checkpoint: {ckpt_path}", flush=True)
 
@@ -297,6 +331,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--eval-batches", type=int, default=50)
     parser.add_argument("--save-every", type=int, default=500)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--amp", action="store_true",
+        help="Enable fp16 mixed precision (autocast + GradScaler). Ignored on CPU.",
+    )
     return parser
 
 
