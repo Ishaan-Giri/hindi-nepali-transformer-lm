@@ -8,6 +8,14 @@
 *.pdf
 *.csv
 
+# Pretraining/finetuning checkpoints (~280MB each). Large binary artifact per
+# the assignment's own policy -- goes to Drive/Kaggle-output links in the
+# README, never committed. train_log.jsonl inside these dirs is already
+# covered by the *.jsonl rule above, so only the .pt weights need excluding
+# here, but the whole directory is ignored for simplicity since nothing else
+# under checkpoints/ is meant to be tracked either.
+/checkpoints/
+
 # Python
 .venv/
 __pycache__/
