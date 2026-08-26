@@ -62,7 +62,19 @@ class CausalSelfAttention(nn.Module):
         causal_mask = torch.triu(torch.ones(max_seq_len, max_seq_len, dtype=torch.bool), diagonal=1)
         self.register_buffer("causal_mask", causal_mask, persistent=False)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self, x: torch.Tensor, return_attn: bool = False
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        """
+        Args:
+            return_attn: if True, also return the post-softmax attention
+                weights (B, n_heads, T, T), post-dropout -- used only by the
+                attention-analysis toolkit (heatmaps, entropy, mean
+                attention distance), never during training. Adds no branch
+                to the actual computation, only to what gets returned, so
+                training behavior (including RNG consumption) is identical
+                either way.
+        """
         B, T, d_model = x.shape
 
         qkv = self.qkv_proj(x)  # (B, T, 3*d_model)
@@ -93,6 +105,9 @@ class CausalSelfAttention(nn.Module):
         out = out.transpose(1, 2).contiguous().view(B, T, d_model)
         out = self.out_proj(out)
         out = self.resid_dropout(out)
+
+        if return_attn:
+            return out, attn
         return out
 
 
@@ -124,7 +139,14 @@ class TransformerBlock(nn.Module):
         self.ln2 = nn.LayerNorm(d_model)
         self.ffn = FeedForward(d_model, d_ff, dropout)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self, x: torch.Tensor, return_attn: bool = False
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        if return_attn:
+            attn_out, attn_weights = self.attn(self.ln1(x), return_attn=True)
+            x = x + attn_out
+            x = x + self.ffn(self.ln2(x))
+            return x, attn_weights
         x = x + self.attn(self.ln1(x))
         x = x + self.ffn(self.ln2(x))
         return x
@@ -215,6 +237,42 @@ class TransformerLM(nn.Module):
                 ignore_index=-100,
             )
         return logits, loss
+
+    @torch.no_grad()
+    def forward_with_attention(self, input_ids: torch.Tensor) -> tuple[torch.Tensor, list[torch.Tensor]]:
+        """Forward pass that also returns every block's attention weights,
+        for the attention-analysis toolkit (heatmaps, entropy, mean
+        attention distance). Not used during training -- kept as a separate
+        method rather than a flag on `forward` so the training path's
+        forward pass is untouched by this at all, and wrapped in
+        `torch.no_grad()` since attention analysis is always inference-only.
+
+        Args:
+            input_ids: (B, T) token ids, T <= max_seq_len.
+
+        Returns:
+            logits: (B, T, vocab_size)
+            attn_weights: list of length n_layers, each (B, n_heads, T, T) --
+                post-softmax, post-dropout attention weights for that block.
+        """
+        B, T = input_ids.shape
+        assert T <= self.max_seq_len, (
+            f"sequence length {T} exceeds max_seq_len {self.max_seq_len}; "
+            "learned absolute positional embeddings have no entry beyond this index"
+        )
+
+        positions = torch.arange(T, device=input_ids.device).unsqueeze(0)
+        x = self.token_emb(input_ids) + self.pos_emb(positions)
+        x = self.emb_dropout(x)
+
+        attn_weights = []
+        for block in self.blocks:
+            x, weights = block(x, return_attn=True)
+            attn_weights.append(weights)
+        x = self.final_ln(x)
+
+        logits = self.lm_head(x)
+        return logits, attn_weights
 
     def num_parameters(self, trainable_only: bool = True) -> int:
         """Count model parameters, excluding double-counting of tied weights."""

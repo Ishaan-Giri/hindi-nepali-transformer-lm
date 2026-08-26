@@ -116,3 +116,39 @@ def test_generate_respects_max_seq_len_window():
     # the last max_seq_len tokens of the growing sequence.
     out = model.generate(prompt, max_new_tokens=5, greedy=True)
     assert out.shape[1] == model.max_seq_len - 2 + 5
+
+
+def test_forward_with_attention_matches_plain_forward_logits():
+    """forward_with_attention must be a strict superset of forward: same
+    logits, plus attention weights -- not a separate code path that could
+    silently diverge from what training actually used."""
+    model = _tiny_model()
+    model.eval()
+    ids = torch.randint(0, VOCAB_SIZE, (2, 10))
+    with torch.no_grad():
+        logits_plain, _ = model(ids)
+        logits_with_attn, attn_weights = model.forward_with_attention(ids)
+    assert torch.equal(logits_plain, logits_with_attn)
+    assert len(attn_weights) == 2  # n_layers from _tiny_model
+
+
+def test_forward_with_attention_shapes_and_causality():
+    n_heads = 4
+    model = TransformerLM(
+        vocab_size=VOCAB_SIZE, d_model=32, n_layers=3, n_heads=n_heads, d_ff=64, max_seq_len=64
+    )
+    model.eval()
+    B, T = 2, 12
+    ids = torch.randint(0, VOCAB_SIZE, (B, T))
+    with torch.no_grad():
+        _, attn_weights = model.forward_with_attention(ids)
+
+    assert len(attn_weights) == 3
+    for weights in attn_weights:
+        assert weights.shape == (B, n_heads, T, T)
+        # Causal: zero weight on any (query, key) pair where key > query.
+        future_weight = torch.triu(weights, diagonal=1)
+        assert future_weight.max().item() == 0.0
+        # Each attention row is a valid probability distribution.
+        row_sums = weights.sum(dim=-1)
+        assert torch.allclose(row_sums, torch.ones_like(row_sums), atol=1e-5)
