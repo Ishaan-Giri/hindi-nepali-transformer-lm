@@ -219,6 +219,27 @@ Before submission, double-check the folder actually contains, per language:
 (the `train/`, `val/`, `test/` shard subdirectories) -- and that link-sharing is set to
 "anyone with the link can view" so TAs do not need to request access.
 
+## Phase 2: pretrained checkpoints
+
+Both models' final pretrained checkpoints (`checkpoints/hindi/`, `checkpoints/nepali/`
+-- gitignored, per the assignment's large-artifact policy) are on Google Drive:
+
+**Drive folder (contains both languages' checkpoints):**
+https://drive.google.com/drive/u/0/folders/1kfyvyEYMEHNsSmdPqN4XQWDzZ9FkpHM8
+
+| Language | Checkpoint | Step | Params | Contents |
+| --- | --- | --- | --- | --- |
+| Hindi (Model H) | `checkpoints/hindi/step_7629.pt` | 7,629 | 25,379,840 | model weights, optimizer state, scheduler state, step, config, RNG state |
+| Nepali (Model L) | `checkpoints/nepali/step_7629.pt` | 7,629 | 25,379,840 | model weights, optimizer state, scheduler state, step, config, RNG state |
+
+Each language's `checkpoints/<lang>/train_log.jsonl` (full per-step training/validation
+loss history) is included alongside its checkpoint in the same Drive folder. Both
+checkpoints were trained independently on Kaggle T4 GPUs (one notebook per language,
+never sharing a GPU or training process) and are resumable via
+`hindi/train/checkpoint.py` / `nepali/train/checkpoint.py` -- see
+`report/phase2/report_phase2.md` section 2 for the full pretraining setup and loss
+curves.
+
 ## Tests
 
 ```bash

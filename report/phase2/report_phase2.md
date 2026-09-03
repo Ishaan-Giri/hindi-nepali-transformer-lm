@@ -187,37 +187,38 @@ the same underlying text. This table's cross-entropy differs slightly from secti
 running validation average over 50 batches *at* step 7,629 during the training
 loop, computed with a slightly different random batch draw and, for Hindi, at a
 larger sample (measured separately during training, not reproduced identically
-here); this table instead independently re-scores a matched 50-batch sample for
-*both* languages after training finished, specifically so the val/test numbers
-below are directly comparable to each other at equal sample size -- both are
-legitimate measurements of the same trained checkpoint, just from two different
-(and intentionally separate) evaluation passes.
+here); this table instead independently re-scores the **entire** val and test
+splits for both languages (run on Kaggle T4 GPUs, `--eval-max-batches 2000`, which
+exceeds the natural batch count of either split), after training finished -- these
+are the full-held-out-set numbers, not a subsample, and both languages were scored
+under the same script and settings so they remain directly comparable to each
+other.
 
 | | Hindi (Model H) val | Hindi (Model H) test | Nepali (Model L) val | Nepali (Model L) test |
 | --- | --- | --- | --- | --- |
-| Cross-entropy (nats) | 3.2638 | 3.3227 | 3.7379 | 3.7135 |
-| Perplexity | 26.15 | 27.73 | 42.01 | 41.00 |
-| Bits-per-byte | 0.5118 | 0.5180 | 0.4798 | 0.4684 |
-| Tokens scored | 204,800 | 204,800 | 204,800 | 204,800 |
+| Cross-entropy (nats) | 3.4557 | 3.4484 | 3.6610 | 3.6527 |
+| Perplexity | 31.68 | 31.45 | 38.90 | 38.58 |
+| Bits-per-byte | 0.5578 | 0.5568 | 0.4802 | 0.4792 |
+| Tokens scored | 5,959,680 | 5,869,568 | 6,135,808 | 5,951,488 |
 
 ## 4. Generation quality
 
-Continuations generated from held-out test-split prefixes (48 tokens each), scored
-against the true continuation from the same document, under greedy decoding and
-temperatures 0.5, 1.0, and 1.5. The prompt is stripped from each generated output
-before scoring, so metrics compare continuation-against-continuation rather than
-being inflated by a shared prefix.
+Continuations generated from 100 held-out test-split prefixes (48 tokens each),
+scored against the true continuation from the same document, under greedy decoding
+and temperatures 0.5, 1.0, and 1.5. The prompt is stripped from each generated
+output before scoring, so metrics compare continuation-against-continuation rather
+than being inflated by a shared prefix.
 
 | Setting | Language | BLEU-4 | chrF | chrF++ | ROUGE-L | Distinct-1 | Distinct-2 | Repetition (4-gram) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | greedy | Hindi (H) | 1.65 | 15.17 | 13.73 | 12.45 | 0.198 | 0.389 | 0.450 |
 | greedy | Nepali (L) | 2.06 | 21.17 | 17.98 | 11.86 | 0.270 | 0.438 | 0.408 |
-| temperature=0.5 | Hindi (H) | 1.82 | 17.67 | 16.07 | 13.41 | 0.263 | 0.620 | 0.132 |
-| temperature=0.5 | Nepali (L) | 2.03 | 23.11 | 19.56 | 11.72 | 0.390 | 0.686 | 0.116 |
-| temperature=1.0 | Hindi (H) | 0.20 | 17.07 | 14.97 | 10.59 | 0.466 | 0.901 | 0.005 |
-| temperature=1.0 | Nepali (L) | 1.21 | 21.60 | 17.91 | 8.76 | 0.606 | 0.929 | 0.002 |
-| temperature=1.5 | Hindi (H) | 0.20 | 16.35 | 13.47 | 6.43 | 0.651 | 0.985 | 0.000 |
-| temperature=1.5 | Nepali (L) | 0.17 | 19.50 | 15.33 | 4.10 | 0.746 | 0.988 | 0.000 |
+| temperature=0.5 | Hindi (H) | 1.91 | 16.64 | 14.97 | 12.13 | 0.289 | 0.648 | 0.156 |
+| temperature=0.5 | Nepali (L) | 1.65 | 21.84 | 18.33 | 10.90 | 0.379 | 0.663 | 0.141 |
+| temperature=1.0 | Hindi (H) | 0.62 | 17.73 | 15.38 | 9.53 | 0.465 | 0.910 | 0.001 |
+| temperature=1.0 | Nepali (L) | 0.68 | 21.97 | 18.10 | 8.60 | 0.612 | 0.930 | 0.000 |
+| temperature=1.5 | Hindi (H) | 0.17 | 16.57 | 13.65 | 6.72 | 0.649 | 0.986 | 0.000 |
+| temperature=1.5 | Nepali (L) | 0.33 | 19.87 | 15.58 | 4.10 | 0.741 | 0.985 | 0.000 |
 
 **Why these overlap metrics are a weak signal here**: for open-ended language-model
 continuation, there is no single correct next sentence, so a fluent, entirely
@@ -368,20 +369,21 @@ position 0 regardless of query position).
 ## 6. Model H vs. Model L: resource-tier discussion
 
 **The headline result is that perplexity and bits-per-byte disagree about which
-model is "better," and that disagreement is itself the finding.** On the matched
-50-batch held-out validation sample (204,800 tokens scored for each language):
+model is "better," and that disagreement is itself the finding.** On the full
+held-out validation split (5,959,680 tokens for Hindi, 6,135,808 for Nepali --
+every batch in each language's val set, not a subsample):
 
 | | Hindi (Model H) | Nepali (Model L) |
 | --- | --- | --- |
-| Cross-entropy (nats) | 3.2638 | 3.7379 |
-| Perplexity | 26.15 | 42.01 |
-| Bits-per-byte | **0.5118** | **0.4798** |
+| Cross-entropy (nats) | 3.4557 | 3.6610 |
+| Perplexity | 31.68 | 38.90 |
+| Bits-per-byte | **0.5578** | **0.4802** |
 
-By perplexity, Hindi looks substantially better (26.15 vs. 42.01, a 1.61x gap) --
-the naive reading is "Hindi's resource advantage produced a clearly stronger
-model." **By bits-per-byte, the direction flips**: Hindi's 0.5118 is *higher*
-(worse) than Nepali's 0.4798. Perplexity and BPB are answering two different
-questions, and they are not required to agree:
+By perplexity, Hindi looks better (31.68 vs. 38.90, a 1.23x gap) -- the naive
+reading is "Hindi's resource advantage produced a clearly stronger model." **By
+bits-per-byte, the direction flips**: Hindi's 0.5578 is *higher* (worse) than
+Nepali's 0.4802, Hindi trailing by a factor of 1.16x. Perplexity and BPB are
+answering two different questions, and they are not required to agree:
 
 - Perplexity is `exp(cross-entropy per token)` -- a per-*token* quantity. It
   answers "how surprised is the model by the next token," where a token's
@@ -408,9 +410,11 @@ questions, and they are not required to agree:
    text any better*. Nepali's higher fertility means Nepali's tokens carry *less*
    information each, not that Nepali is modeled *worse* per unit of real text.
    Once cross-entropy is renormalized onto bytes (a unit both languages' raw text
-   shares, independent of either tokenizer), the two models turn out to be close,
-   with Nepali very slightly ahead -- the opposite of what perplexity alone
-   suggests.
+   shares, independent of either tokenizer), the two models turn out to be much
+   closer than perplexity implies, and Nepali is actually ahead by a modest
+   margin (0.4802 vs. 0.5578, Hindi trailing 1.16x) -- the opposite direction
+   from what perplexity alone suggests, even though the two languages are not
+   perfectly tied.
 2. **This is exactly why the assignment asks for BPB alongside perplexity.**
    Reporting perplexity alone here would have produced a confidently wrong
    headline ("Hindi's model is much better") driven by a tokenizer artifact, not
@@ -423,23 +427,22 @@ questions, and they are not required to agree:
    meaningfully smaller or more manually-collected corpus than the other.
 4. **Generation-quality metrics do not resolve the tie either way.**
    BLEU/chrF/ROUGE-L are close between the two languages and do not track BPB's
-   small Nepali edge consistently across decoding settings (Nepali's chrF/chrF++
+   Nepali edge consistently across decoding settings (Nepali's chrF/chrF++
    are higher at every temperature, but ROUGE-L is higher for Hindi at every
    temperature) -- as discussed in section 4, these overlap metrics are a weak
    signal for open-ended generation regardless of language, dominated by how much
    one particular 48-token continuation happens to lexically overlap with one
    particular reference. They neither confirm nor overturn the BPB result; they
-   simply are not precise enough at this sample size to adjudicate a gap this
-   small.
+   simply are not precise enough to adjudicate a gap this size on their own.
 
 **Attention analysis (section 5) is consistent with the BPB result, not the
 perplexity one.** Both models show the same qualitative pattern (broad, uniform
 early-layer attention maturing into specialized, some-heads-become-sinks
 late-layer attention) at similar entropy and distance ranges -- there is no
 attention-level evidence that one model learned a qualitatively weaker
-representation than the other. That similarity is what a near-tied BPB would
-predict; it would be harder to reconcile with the 1.6x perplexity gap read
-naively.
+representation than the other. A moderately-closer-than-perplexity-implies BPB
+gap is easier to reconcile with this near-identical attention structure than a
+raw 1.23x perplexity gap read naively would be.
 
 **What this means for the resource-tier question the assignment asks about**:
 the honest answer, given this evidence, is that at matched ~500M-token budgets
