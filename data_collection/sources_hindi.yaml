@@ -26,7 +26,7 @@
 # hindi.news18.com returns 403, so all are excluded rather than crawled blindly.
 #
 # The resulting manual corpus is jansatta-weighted. This concentration is reported in
-# report/phase1/stats_hindi.md; note the downloaded majority of the corpus is a broad
+# report/phase1/report_hindi.md; note the downloaded majority of the corpus is a broad
 # web crawl (Sangraha), so the corpus as a whole is not single-outlet.
 #
 # jansatta's "election-result" URLs (auto-generated per-constituency pages, e.g.

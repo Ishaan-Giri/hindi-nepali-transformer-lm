@@ -88,7 +88,7 @@ cross-entropy is measurably lower.
 
 1. **Tokenizer fertility.** Both tokenizers share vocab size 8,000 (a deliberate
    Phase 1 parameter-budget choice, not a fertility-optimal one for either
-   language -- see `report/phase1/stats_hindi.md`/`stats_nepali.md` section 4.2).
+   language -- see `report/phase1/report_hindi.md`/`report_nepali.md` section 4.2).
    At that shared vocab size, Nepali's fertility (tokens per word) is
    **1.5658**, noticeably higher than Hindi's **1.4564** (measured directly from
    the Phase 1 tokenizer recount, `data/nepali/token_counts.json` and

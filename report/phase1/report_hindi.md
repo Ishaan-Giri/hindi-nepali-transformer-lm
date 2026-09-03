@@ -277,7 +277,7 @@ several million parameters larger — is what 8,000 buys, and it was chosen deli
 that tradeoff in mind rather than being either a specification requirement or an accidental
 agreement with the sweep's own mechanical recommendation.
 
-For Nepali (`stats_nepali.md` section 4.2), the identical choice of 8,000 carries a
+For Nepali (`report_nepali.md` section 4.2), the identical choice of 8,000 carries a
 substantially larger fertility cost — about 23.8% versus that language's own sweep knee at
 48,000 — because Nepali's morphology keeps rewarding a larger vocabulary for longer than
 Hindi's does. That is worth reading if the two languages' costs are being compared side by

@@ -292,7 +292,7 @@ fertility cost shown in the table above is real and is stated here plainly rathe
 by rounding, but it is the tradeoff that was deliberately accepted, and it is the reason the
 smaller, shared vocabulary was chosen over each language's own mechanically-recommended size.
 
-Hindi (`stats_hindi.md` section 4.2) pays a smaller fertility cost under the identical
+Hindi (`report_hindi.md` section 4.2) pays a smaller fertility cost under the identical
 8,000-vocabulary policy — about 10.3% versus that language's own knee at 24,000 — because
 Hindi's fertility curve flattens out sooner. Nepali's 23.8% is the larger of the two costs,
 and is the number to cite if only one language's cost is being quoted to characterize the
