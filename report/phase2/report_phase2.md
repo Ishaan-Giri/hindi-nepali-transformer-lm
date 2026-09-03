@@ -68,7 +68,7 @@ params) was chosen over two alternatives considered at the same ~25M budget:
   well-tested head dimension than 448/8=56, and the extra ~1M parameters this buys
   go into a slightly wider FFN rather than a bigger embedding table -- the
   tokenizer's vocab is fixed at 8,000 (a deliberate Phase 1 choice, see
-  `report/phase1/stats_hindi.md` section 4.2), so growing the embedding further
+  `report/phase1/report_hindi.md` section 4.2), so growing the embedding further
   would not have been a good use of budget either.
 
 The chosen config (512 / 8 / 1536) trades a leaner-than-conventional FFN ratio (3x
@@ -397,8 +397,8 @@ answering two different questions, and they are not required to agree:
 
 1. **Tokenizer fertility is the mechanism.** Both tokenizers share vocab size
    8,000 (a deliberate Phase 1 parameter-budget choice, not a fertility-optimal
-   one for either language -- see `report/phase1/stats_hindi.md`/
-   `stats_nepali.md` section 4.2). At that shared vocab size, Nepali's fertility
+   one for either language -- see `report/phase1/report_hindi.md`/
+   `report_nepali.md` section 4.2). At that shared vocab size, Nepali's fertility
    (tokens per word) is **1.5658**, noticeably higher than Hindi's **1.4564**
    (measured directly from the Phase 1 tokenizer recount,
    `data/nepali/token_counts.json` and `data/hindi/token_counts.json`). A

@@ -11,7 +11,7 @@ does not force a two-hour tokenizer sweep to be repeated.
 Produces:
     <lang>/tokenizer/           final .model and .vocab (committed deliverables 6 & 7)
     <lang>/data/splits.json     split manifest (committed deliverable 4)
-    report/phase1/stats_<lang>.md   statistics report (committed deliverable 3)
+    report/phase1/report_<lang>.md   statistics report (committed deliverable 3)
     report/phase1/plots/*.png       figures referenced by the reports
 """
 
@@ -115,7 +115,7 @@ def stage_clean_split(lang: str) -> dict:
 #: This is a deliberate engineering choice driven by the ~25M-parameter Phase 2
 #: budget, not a rediscovered agreement with the sweep: neither language's sweep knee
 #: sits at 8,000 (Hindi's is 24,000, Nepali's is 48,000 -- see
-#: report/phase1/stats_<lang>.md section 4.2), and a smaller vocabulary keeps the
+#: report/phase1/report_<lang>.md section 4.2), and a smaller vocabulary keeps the
 #: embedding matrix a small share of the total parameter count, leaving substantially
 #: more capacity for the transformer body itself, at a real, documented fertility
 #: cost. Without this override, re-running this script would silently regenerate a
@@ -148,7 +148,7 @@ def stage_tokenizer(lang: str) -> dict:
         print(
             f"[{lang}] sweep recommends {chosen:,}, overridden to "
             f"{VOCAB_OVERRIDE[lang]:,} (deliberate choice for the ~25M-parameter "
-            f"budget -- see report/phase1/stats_{lang}.md section 4.2)",
+            f"budget -- see report/phase1/report_{lang}.md section 4.2)",
             flush=True,
         )
         chosen = VOCAB_OVERRIDE[lang]
@@ -272,7 +272,7 @@ def build_reports(collected: dict, overlap: dict) -> None:
             ),
             render_independence_section(overlap),
         ]
-        path = report.render_report(lang, sections, REPORT_DIR / f"stats_{lang}.md")
+        path = report.render_report(lang, sections, REPORT_DIR / f"report_{lang}.md")
         print(f"wrote {path}", flush=True)
 
 

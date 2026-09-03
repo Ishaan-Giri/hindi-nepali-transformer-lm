@@ -17,8 +17,8 @@ models. Each language's pipeline lives in its own top-level directory (`hindi/`,
 `nepali/`) plus the shared collection code in `data_collection/`.
 
 Full per-language statistics, cleaning funnel, tokenizer justification, and figures
-are in [`report/phase1/stats_hindi.md`](report/phase1/stats_hindi.md) and
-[`report/phase1/stats_nepali.md`](report/phase1/stats_nepali.md).
+are in [`report/phase1/report_hindi.md`](report/phase1/report_hindi.md) and
+[`report/phase1/report_nepali.md`](report/phase1/report_nepali.md).
 
 ## Repository layout
 
@@ -38,7 +38,7 @@ hindi/                         # Hindi-specific artifacts
   data/splits.json             #   split manifest (committed; shards are not)
   model/ train/ eval/ configs/ #   Phase 2/3 scaffolding
 nepali/                        # mirror of hindi/, for Nepali
-report/phase1/                 # stats_hindi.md, stats_nepali.md, plots/*.png
+report/phase1/                 # report_hindi.md, report_nepali.md, plots/*.png
 data/                          # NOT committed (.gitignore) -- raw/clean/split shards,
                                 #   HF streaming cache. See Drive links below.
 logs/                          # NOT committed -- crawl and ingest logs
@@ -125,7 +125,7 @@ vocabulary quality as a larger sample at a fraction of the memory.
 | --- | --- |
 | `<lang>/tokenizer/<lang>_tokenizer.{model,vocab}` | Final SentencePiece tokenizer (committed) |
 | `<lang>/data/splits.json` | Train/val/test split manifest (committed) |
-| `report/phase1/stats_<lang>.md` | Corpus stats, cleaning funnel, splits, tokenizer report |
+| `report/phase1/report_<lang>.md` | Corpus stats, cleaning funnel, splits, tokenizer report |
 | `report/phase1/plots/*.png` | Filter funnel, fertility sweep, Zipf plot, source/method breakdown, etc. |
 | `data/<lang>/` | Raw, cleaned and split corpus shards -- **not committed**, see Drive links below |
 
@@ -151,7 +151,7 @@ vocabulary quality as a larger sample at a fraction of the memory.
 
 Every document (manual or downloaded) is stored with its collection method, so the
 required manual-vs-downloaded token table is reproducible directly from the corpus
-(`report/phase1/stats_<lang>.md`, section 2).
+(`report/phase1/report_<lang>.md`, section 2).
 
 ## Cleaning and corpus independence
 
@@ -161,7 +161,7 @@ filter, a script filter (>=70% Devanagari letters, <=15% Latin letters), a repet
 filter (drops templated boilerplate the script filter can't see), exact SHA-256
 deduplication on the cleaned text, and finally MinHash/LSH near-duplicate deduplication
 (catches wire-service reprints and near-identical entries that exact hashing misses).
-See `report/phase1/stats_<lang>.md` section 1.2 for the full per-stage funnel and the
+See `report/phase1/report_<lang>.md` section 1.2 for the full per-stage funnel and the
 reasoning behind each stage.
 
 Corpus independence is not assumed from the sources differing -- it is measured. Every
@@ -172,12 +172,12 @@ documents shared** between Hindi and Nepali.
 ## Tokenizer
 
 Both languages use an independently trained SentencePiece Unigram tokenizer (not BPE
--- see `report/phase1/stats_<lang>.md` section 4.1 for the morphology-driven
+-- see `report/phase1/report_<lang>.md` section 4.1 for the morphology-driven
 rationale), with vocabulary size chosen from a fertility/UNK-rate sweep over held-out
 validation text (`tokenizer/sweep.py`; results land in `data/<lang>/tokenizer_sweep/
 sweep_results.json` when the sweep is (re-)run -- that directory is disposable scratch
 like the rest of `data/`, not committed, so the sweep numbers that matter are the ones
-already recorded in `report/phase1/stats_<lang>.md` section 4.2):
+already recorded in `report/phase1/report_<lang>.md` section 4.2):
 
 | | Hindi | Nepali |
 | --- | --- | --- |
@@ -189,7 +189,7 @@ already recorded in `report/phase1/stats_<lang>.md` section 4.2):
 No tokenizer, vocabulary, or weights are shared between the two models -- the matching
 vocabulary size is a deliberate choice (8,000 for both languages), not shared training.
 Neither language's sweep-knee rule would pick 8,000 on fertility grounds alone: Hindi's
-knee sits at 24,000 and Nepali's at 48,000 (see `report/phase1/stats_<lang>.md`
+knee sits at 24,000 and Nepali's at 48,000 (see `report/phase1/report_<lang>.md`
 section 4.2 for both curves). 8,000 is a hard override applied on top of that evidence,
 trading a real fertility cost (Hindi +10.3%, Nepali +23.8% vs. each language's own
 knee) for a much smaller embedding matrix (3.07M parameters at d_model 384, vs.
@@ -214,10 +214,10 @@ Approximate sizes, for reference, to sanity-check the upload is complete:
 | Hindi | ~386 MB | ~1.3 GB | ~1.2 GB | ~1.2 GB |
 | Nepali | ~323 MB | ~1.3 GB | ~1.4 GB | ~1.4 GB |
 
-Before submission, double-check the folder actually contains, per language:
-`raw_manual_news/`, `raw_manual_wikipedia/`, `raw_public/`, `clean/`, and `splits/`
-(the `train/`, `val/`, `test/` shard subdirectories) -- and that link-sharing is set to
-"anyone with the link can view" so TAs do not need to request access.
+The folder contains, per language: `raw_manual_news/`, `raw_manual_wikipedia/`,
+`raw_public/`, `clean/`, and `splits/` (the `train/`, `val/`, `test/` shard
+subdirectories). Link-sharing is set to "anyone with the link can view" so TAs do
+not need to request access.
 
 ## Phase 2: pretrained checkpoints
 
