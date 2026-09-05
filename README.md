@@ -192,8 +192,8 @@ Neither language's sweep-knee rule would pick 8,000 on fertility grounds alone: 
 knee sits at 24,000 and Nepali's at 48,000 (see `report/phase1/report_<lang>.md`
 section 4.2 for both curves). 8,000 is a hard override applied on top of that evidence,
 trading a real fertility cost (Hindi +10.3%, Nepali +23.8% vs. each language's own
-knee) for a much smaller embedding matrix (3.07M parameters at d_model 384, vs.
-9.22M-18.43M at the sweep-recommended sizes) within the ~25M-parameter Phase 2 budget
+knee) for a much smaller embedding matrix (4.10M parameters at d_model 512, vs.
+12.29M-24.58M at the sweep-recommended sizes) within the ~25M-parameter Phase 2 budget
 -- the smaller matrix leaves substantially more of that budget for the transformer body
 itself. This override is not a manual, undocumented deviation from the pipeline: it is
 encoded in `build_phase1.py`'s `VOCAB_OVERRIDE` mapping, so re-running
