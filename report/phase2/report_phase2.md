@@ -220,6 +220,46 @@ than being inflated by a shared prefix.
 | temperature=1.5 | Hindi (H) | 0.17 | 16.57 | 13.65 | 6.72 | 0.649 | 0.986 | 0.000 |
 | temperature=1.5 | Nepali (L) | 0.33 | 19.87 | 15.58 | 4.10 | 0.741 | 0.985 | 0.000 |
 
+**Qualitative notes on coherence and language correctness** (based on manual reading
+of the worked examples below and a broader sample of the 100 generations per
+setting, not just the repetition-rate number): at the sentence level, both models
+produce **grammatically well-formed Devanagari** at every decoding setting -- no
+script-mixing, no malformed conjuncts, no obviously ungrammatical word order. The
+failures are at the discourse level, not the token level, and take two distinct
+forms depending on decoding setting:
+
+- **Greedy decoding degenerates into loops**, exactly as the high repetition-rate
+  numbers (0.450 Hindi, 0.408 Nepali) predict. The first Hindi worked example below
+  loops the same clause four times ("...जरूरतमंदों को दी", repeated verbatim); the
+  second loops "2018 में" seven times in a row -- fluent phrase-level Hindi, but
+  content-free repetition rather than a real continuation. The Nepali greedy
+  examples show the identical pattern (a football-score clause paraphrased and
+  re-repeated, then "इरानले इरानलाई २-० ले पराजित गरेको हो" essentially restated
+  twice). This is the well-documented failure mode of greedy decoding on a model
+  this size: once a high-probability short loop is entered, the argmax choice never
+  breaks out of it, since repeating the same clause is themselves the model's own
+  highest-probability continuation of what it just produced.
+- **Temperature=1.0 and 1.5 avoid the loops** (repetition rate drops to ~0.000-0.001
+  at both settings, for both languages) but at a real coherence cost: the temperature
+  1.0 Hindi example switches topic mid-generation (starts on a Lions Club umbrella
+  donation, drifts to an unrelated "Chief Minister... meeting" and "shochi rally"
+  fragment with no connective logic), and the temperature=1.5 samples (not shown
+  below, visible in `eval_results_hindi.json`/`eval_results_nepali.json`) are visibly
+  less locally grammatical, occasionally producing word sequences that do not parse
+  as a coherent clause even though individual words are correctly formed. This
+  matches the sharp Distinct-1/2 rise and ROUGE-L fall across the same temperature
+  sweep in the table above -- diversity is bought directly at the price of coherence,
+  which is exactly the greedy-vs-sampling trade-off diversity metrics are meant to
+  surface.
+- **Temperature=0.5 is the qualitative middle ground** for both languages: repetition
+  rate is much lower than greedy (0.156 Hindi, 0.141 Nepali) while still producing
+  continuations that mostly stay on-topic with the prefix, consistent with it also
+  scoring closest to greedy on ROUGE-L among the three non-greedy settings.
+
+No script-correctness or script-mixing issues were observed at any setting for
+either language -- the degeneration modes above are about discourse-level content,
+not about the model producing invalid Devanagari text.
+
 **Why these overlap metrics are a weak signal here**: for open-ended language-model
 continuation, there is no single correct next sentence, so a fluent, entirely
 reasonable continuation that simply differs from the one recorded reference will
