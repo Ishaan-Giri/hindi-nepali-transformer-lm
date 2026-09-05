@@ -1,0 +1,38 @@
+{
+  "language": "nepali",
+  "n_train": 6000,
+  "n_val": 1000,
+  "n_test": 1200,
+  "entity_pool_sizes": {
+    "train": 33,
+    "val": 21,
+    "test": 18
+  },
+  "task_type_counts": {
+    "train": {
+      "pairwise_attr": 2000,
+      "three_way_attr": 2000,
+      "transitive_order": 2000
+    },
+    "val": {
+      "three_way_attr": 333,
+      "transitive_order": 334,
+      "pairwise_attr": 333
+    },
+    "test": {
+      "three_way_attr": 300,
+      "transitive_order": 300,
+      "chained_relation": 300,
+      "pairwise_attr": 300
+    }
+  },
+  "held_out_relation_pattern": "chained_relation (test-only, never in train/val)",
+  "leakage_check": {
+    "train_val_overlap": [],
+    "train_test_overlap": [],
+    "val_test_overlap": [],
+    "train_entities_used": 33,
+    "val_entities_used": 21,
+    "test_entities_used": 18
+  }
+}

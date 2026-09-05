@@ -8,6 +8,15 @@
 *.pdf
 *.csv
 
+# Phase 3's synthetic reasoning dataset IS committed, unlike Phase 1/2's
+# multi-GB corpora -- it's small (a few thousand generated lines per
+# language per split) and the spec requires the dataset itself (train/val/
+# test splits), not just Drive links, since a grader must be able to see it
+# directly in the repo. Carve these paths out of the blanket *.jsonl rule
+# above, which would otherwise silently exclude them.
+!hindi/data/reasoning/*.jsonl
+!nepali/data/reasoning/*.jsonl
+
 # Pretraining/finetuning checkpoints (~280MB each). Large binary artifact per
 # the assignment's own policy -- goes to Drive/Kaggle-output links in the
 # README, never committed. train_log.jsonl inside these dirs is already
@@ -15,6 +24,7 @@
 # here, but the whole directory is ignored for simplicity since nothing else
 # under checkpoints/ is meant to be tracked either.
 /checkpoints/
+/checkpoints_finetuned/
 
 # Python
 .venv/
