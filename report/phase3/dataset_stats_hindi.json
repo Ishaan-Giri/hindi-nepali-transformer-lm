@@ -1,6 +1,6 @@
 {
   "language": "hindi",
-  "n_train": 12000,
+  "n_train": 6000,
   "n_val": 1000,
   "n_test": 1200,
   "entity_pool_sizes": {
@@ -10,8 +10,8 @@
   },
   "task_type_counts": {
     "train": {
+      "three_way_attr": 2000,
       "pairwise_attr": 2000,
-      "three_way_attr": 8000,
       "transitive_order": 2000
     },
     "val": {

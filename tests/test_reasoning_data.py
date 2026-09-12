@@ -22,7 +22,6 @@ from reasoning_data.common.generate import (
     TEST_TASK_TYPES,
     TRAIN_TASK_TYPES,
     generate_split,
-    generate_split_with_counts,
     split_entities,
 )
 from reasoning_data.common.lexicon import LEXICONS
@@ -166,27 +165,3 @@ def test_all_task_types_use_only_split_entities(lang):
         pool_set = set(pool)
         for ex in examples:
             assert set(ex.entities) <= pool_set
-
-
-@pytest.mark.parametrize("lang", ["hindi", "nepali"])
-def test_generate_split_with_counts_respects_exact_per_task_counts(lang):
-    lexicon = LEXICONS[lang]
-    entities = split_entities(lexicon, seed=0)
-    counts = {"transitive_order": 5, "pairwise_attr": 3, "three_way_attr": 20}
-    examples = generate_split_with_counts(lexicon, entities.train, counts, seed=1)
-
-    assert len(examples) == sum(counts.values())
-    actual_counts = {}
-    for ex in examples:
-        actual_counts[ex.task_type] = actual_counts.get(ex.task_type, 0) + 1
-    assert actual_counts == counts
-
-
-@pytest.mark.parametrize("lang", ["hindi", "nepali"])
-def test_generate_split_with_counts_is_deterministic(lang):
-    lexicon = LEXICONS[lang]
-    entities = split_entities(lexicon, seed=0)
-    counts = {"transitive_order": 4, "three_way_attr": 6}
-    a = generate_split_with_counts(lexicon, entities.train, counts, seed=3)
-    b = generate_split_with_counts(lexicon, entities.train, counts, seed=3)
-    assert [(e.prompt, e.answer) for e in a] == [(e.prompt, e.answer) for e in b]

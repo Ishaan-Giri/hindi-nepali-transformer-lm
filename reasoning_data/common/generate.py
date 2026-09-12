@@ -248,38 +248,3 @@ def generate_split(
         examples.append(_BUILDERS[task_type](lexicon, rng, entities_list))
     rng.shuffle(examples)
     return examples
-
-
-def generate_split_with_counts(
-    lexicon: Lexicon,
-    entities: tuple[str, ...],
-    counts: dict[str, int],
-    seed: int,
-) -> list[Example]:
-    """Generate a split with an explicit per-task-type example count.
-
-    Unlike `generate_split` (which cycles evenly over `task_types`, giving
-    every task type the same share of `n_examples`), this lets one task type
-    be over- or under-sampled relative to the others -- needed to test
-    whether a task type that underperforms after finetuning (e.g.
-    `three_way_attr` scoring near-zero accuracy at the default even split)
-    was actually data-starved, by increasing just its count while holding
-    every other task type's count fixed, so training-data volume is the only
-    variable that changed.
-
-    Args:
-        lexicon: The language's vocabulary/templates.
-        entities: The entity-name pool this split may draw from.
-        counts: {task_type: n_examples_of_that_type}.
-        seed: RNG seed -- deterministic given the same inputs.
-
-    Returns:
-        List of `Example`, length `sum(counts.values())`, shuffled.
-    """
-    rng = random.Random(seed)
-    entities_list = list(entities)
-    examples: list[Example] = []
-    for task_type, n in counts.items():
-        examples.extend(_BUILDERS[task_type](lexicon, rng, entities_list) for _ in range(n))
-    rng.shuffle(examples)
-    return examples

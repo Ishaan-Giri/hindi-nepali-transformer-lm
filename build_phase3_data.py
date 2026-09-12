@@ -30,28 +30,14 @@ from reasoning_data.common.generate import (
     TRAIN_TASK_TYPES,
     Example,
     generate_split,
-    generate_split_with_counts,
     split_entities,
 )
 from reasoning_data.common.lexicon import LEXICONS
 
-#: Per-task-type training counts. `three_way_attr` is deliberately larger
-#: than the other two (8000 vs. 2000) -- the first finetuning run (even
-#: 2000/2000/2000, 6000 total) scored 0% exact-match accuracy on
-#: `three_way_attr` specifically in BOTH languages after finetuning, while
-#: `transitive_order` and `pairwise_attr` reached real (60-70%) accuracy at
-#: the same 2000-example count. This bump isolates training-data volume as
-#: the one changed variable for that task type, to test whether it was
-#: data-starved (a harder template needing more examples to learn) or has a
-#: deeper limitation (e.g. the model cannot do 3-way argmax reasoning at
-#: this size regardless of data). See report/phase3/report_phase3.md
-#: section on qualitative failures for the before/after comparison.
-TRAIN_TASK_COUNTS = {
-    "transitive_order": 2000,
-    "pairwise_attr": 2000,
-    "three_way_attr": 8000,
-}
-N_TRAIN = sum(TRAIN_TASK_COUNTS.values())
+#: Dataset sizes per split, per language. Large enough that each of the 4
+#: task types (3 for train/val, 4 for test) gets thousands of examples, but
+#: small enough that finetuning is fast on a single Kaggle GPU pass.
+N_TRAIN = 6000
 N_VAL = 1000
 N_TEST = 1200
 
@@ -96,7 +82,7 @@ def build_language(lang: str, out_dir: Path) -> dict:
     lexicon = LEXICONS[lang]
     entities = split_entities(lexicon, seed=SEED)
 
-    train = generate_split_with_counts(lexicon, entities.train, TRAIN_TASK_COUNTS, seed=SEED)
+    train = generate_split(lexicon, entities.train, TRAIN_TASK_TYPES, N_TRAIN, seed=SEED)
     val = generate_split(lexicon, entities.val, TRAIN_TASK_TYPES, N_VAL, seed=SEED + 1)
     test = generate_split(lexicon, entities.test, TEST_TASK_TYPES, N_TEST, seed=SEED + 2)
 
