@@ -191,22 +191,50 @@ def make_three_way_attr(lexicon: Lexicon, rng: random.Random, entities: list[str
 
 
 def make_chained_relation(lexicon: Lexicon, rng: random.Random, entities: list[str]) -> Example:
-    """A > B > C by comparative; ask the greater/smaller/equal relation between A and C.
+    """A vs B and B vs C by comparative; ask the relation between A and C.
 
     This is the held-out multi-hop pattern (spec's "A > B, B > C => relation
     between A and C" example) -- never generated for train/val, only test,
     per `TEST_TASK_TYPES` vs `TRAIN_TASK_TYPES`.
+
+    Each premise's direction (A-vs-B, B-vs-C) is chosen independently, so
+    the answer is NOT always "greater" and is not readable off either
+    premise's own comparative word alone -- an earlier version always wrote
+    both premises with the same "comp_gt" word (e.g. always "taller than"),
+    which made the answer a constant ("greater", 100% of the time) fully
+    copyable without any actual chaining. A model could score perfectly on
+    that version by ignoring the prompt entirely.
     """
     a, b, c = rng.sample(entities, 3)
     attr = rng.choice(list(lexicon.comparative.keys()))
-    comp_gt, _ = lexicon.comparative[attr]
-    greater_w, _, _ = lexicon.relation_words
-    # A > B > C by the sampled comparative always implies A > C transitively
-    # (the comparative is a strict total order per attribute), so the answer
-    # is always "greater" -- the reasoning content is in correctly chaining
-    # two premises, not in the answer distribution.
-    prompt = lexicon.templates["chained_relation"].format(a=a, b=b, c=c, comp_gt=comp_gt)
-    return Example("chained_relation", prompt, greater_w, (a, b, c))
+    comp_gt, comp_lt = lexicon.comparative[attr]
+    greater_w, smaller_w, equal_w = lexicon.relation_words
+
+    # a_beats_b: True means "a > b" is the real relation (regardless of
+    # which comparative word is used to phrase it -- comp1 states a_beats_b
+    # directly using comp_gt if True, comp_lt if False, so the sentence
+    # always reads as a true statement about a vs b).
+    a_beats_b = rng.random() < 0.5
+    b_beats_c = rng.random() < 0.5
+    comp1 = comp_gt if a_beats_b else comp_lt
+    comp2 = comp_gt if b_beats_c else comp_lt
+
+    # Transitivity chains only when both premises point the same way:
+    # a>b and b>c => a>c (both True); a<b and b<c => a<c (both False).
+    # A mixed pair (a>b but b<c, or a<b but b>c) leaves a-vs-c genuinely
+    # undetermined by these two facts alone -- resampled rather than
+    # answered with a guess, so every emitted example's label is logically
+    # entailed by its own premises.
+    if a_beats_b and b_beats_c:
+        answer = greater_w
+    elif not a_beats_b and not b_beats_c:
+        answer = smaller_w
+    else:
+        # Retry with a fresh sample rather than emit an unentailed example.
+        return make_chained_relation(lexicon, rng, entities)
+
+    prompt = lexicon.templates["chained_relation"].format(a=a, b=b, c=c, comp1=comp1, comp2=comp2)
+    return Example("chained_relation", prompt, answer, (a, b, c))
 
 
 _BUILDERS = {

@@ -20,10 +20,10 @@
       "transitive_order": 334
     },
     "test": {
-      "chained_relation": 300,
+      "transitive_order": 300,
       "three_way_attr": 300,
       "pairwise_attr": 300,
-      "transitive_order": 300
+      "chained_relation": 300
     }
   },
   "held_out_relation_pattern": "chained_relation (test-only, never in train/val)",

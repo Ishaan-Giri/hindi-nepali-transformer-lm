@@ -102,8 +102,11 @@ HINDI = Lexicon(
             "सबसे {sup} {attr_noun} किसकी है?"
         ),
         # Multi-hop chained relation: A>B, B>C => relation between A and C.
+        # comp1/comp2 are filled independently (not both from the same
+        # comparative direction) so the answer is not readable off either
+        # premise alone -- see make_chained_relation's docstring.
         "chained_relation": (
-            "{a} {comp_gt} है {b} से। {b} {comp_gt} है {c} से। "
+            "{a} {comp1} है {b} से। {b} {comp2} है {c} से। "
             "{a} और {c} के बीच क्या संबंध है -- {a} {c} से अधिक है, कम है, "
             "या बराबर है?"
         ),
@@ -153,7 +156,7 @@ NEPALI = Lexicon(
             "सबैभन्दा {sup} {attr_noun} कसको छ?"
         ),
         "chained_relation": (
-            "{a} {b} भन्दा {comp_gt} छ। {b} {c} भन्दा {comp_gt} छ। "
+            "{a} {b} भन्दा {comp1} छ। {b} {c} भन्दा {comp2} छ। "
             "{a} र {c} बीच के सम्बन्ध छ -- {a} {c} भन्दा बढी छ, कम छ, "
             "या बराबर छ?"
         ),
