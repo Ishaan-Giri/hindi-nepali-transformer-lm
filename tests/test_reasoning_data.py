@@ -19,6 +19,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from reasoning_data.common.generate import (
+    ENTITY_POOL_SIZE,
     TEST_TASK_TYPES,
     TRAIN_TASK_TYPES,
     generate_split,
@@ -45,12 +46,28 @@ def test_every_split_gets_the_full_entity_pool(lang):
     """
     lexicon = LEXICONS[lang]
     split = split_entities(lexicon, seed=0)
-    full = set(lexicon.entities)
-    assert set(split.train) == full
-    assert set(split.val) == full
-    assert set(split.test) == full
+    expected = set(lexicon.entities[:ENTITY_POOL_SIZE])
+    assert set(split.train) == expected
+    assert set(split.val) == expected
+    assert set(split.test) == expected
     # three_way_attr and transitive_order both draw 3 distinct names.
     assert len(split.train) >= 3
+
+
+@pytest.mark.parametrize("lang", ["hindi", "nepali"])
+def test_entity_pool_is_capped_and_large_enough_for_signal(lang):
+    """The pool is sized by examples-per-name, not raw diversity: each task
+    gets 2000 training examples, so a 200-name pool leaves each name as the
+    answer only ~10 times, which measurably starved both name-answer tasks.
+    Guard that the cap stays in a range that keeps enough signal per name."""
+    lexicon = LEXICONS[lang]
+    pool = split_entities(lexicon, seed=0).train
+    assert len(pool) == ENTITY_POOL_SIZE
+    assert len(pool) <= len(lexicon.entities), "cap cannot exceed the lexicon"
+    answers_per_name = 2000 / len(pool)
+    assert answers_per_name >= 20, (
+        f"only {answers_per_name:.1f} training answers per name -- too thin"
+    )
 
 
 @pytest.mark.parametrize("lang", ["hindi", "nepali"])

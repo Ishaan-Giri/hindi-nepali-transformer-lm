@@ -47,6 +47,30 @@ ATTRIBUTE_RANGES: dict[str, tuple[int, int]] = {
     "quantity": (1, 100),
 }
 
+#: How many of each lexicon's entity names to actually draw from.
+#:
+#: Sized by examples-per-name, not by raw diversity. Each task type gets 2000
+#: training examples, so the number of times any given name appears as a
+#: training answer is 2000 / pool size: 10 at a 200-name pool, 28 at 72. A
+#: 200-name pool was tried and measurably starved the two name-answer tasks --
+#: transitive_order 0.350 against a 0.500 baseline and three_way_attr 0.370
+#: against 0.333, i.e. at or below chance, because the model saw each possible
+#: answer only ~10 times.
+#:
+#: The large pool was originally introduced to stop the model memorizing the
+#: answer distribution instead of reading the prompt, back when entity names
+#: were partitioned disjointly across splits. Sharing the pool across splits
+#: (see `split_entities`) addressed that concern far more directly, which left
+#: the expansion costing signal per name for no remaining benefit. Shrinking
+#: it introduces no shortcut and does not move any chance baseline: names are
+#: shared across splits either way, so pool size carries no leakage
+#: implication, and the random-copy floors stay 1/3 and 1/2 since they depend
+#: on candidates per prompt, not on pool size.
+#:
+#: The lexicons keep all 200 names so this can be raised again without
+#: re-authoring vocabulary.
+ENTITY_POOL_SIZE = 72
+
 #: Task types used during train/val generation. `chained_relation` (the
 #: multi-hop pattern) is deliberately excluded so it is a held-out *pattern*
 #: at test time -- see module docstring.
@@ -118,7 +142,7 @@ def split_entities(lexicon: Lexicon, seed: int = 0) -> SplitEntities:
     # `seed` is accepted for API and call-site compatibility; with a shared
     # pool there is no partition for it to randomize.
     del seed
-    everything = tuple(lexicon.entities)
+    everything = tuple(lexicon.entities[:ENTITY_POOL_SIZE])
     return SplitEntities(everything, everything, everything)
 
 
