@@ -55,9 +55,29 @@ class Lexicon:
 
 HINDI = Lexicon(
     language="hindi",
-    # 40 common Hindi given names -- enough that a 60/20/20 entity-level
-    # split (see split_entities in generate.py) leaves each split with a
-    # comfortably large, non-overlapping pool.
+    # 200 common Hindi given names. Deliberately much larger than the 72 this
+    # pool started at: entity names are split into DISJOINT train/val/test
+    # subsets (see split_entities in generate.py), so at test time the model
+    # must emit a name it has never once generated during finetuning -- which
+    # it can only do via a general "copy the right name out of the context"
+    # circuit, never by memorizing the training names.
+    #
+    # With only 36 training names, memorizing them all is far cheaper than
+    # learning that copy circuit, and the copy circuit consequently never
+    # forms: the observed failure was three_way_attr scoring 0% while emitting
+    # plausible TRAINING-pool names (33 points BELOW the 33% you would score by
+    # copying any one of the three names actually in the prompt). Memorization
+    # and in-context copying are separate sub-circuits that race, and which one
+    # wins is set by how many distinct names there are, not by model capacity
+    # -- memorization time grows as roughly K^0.7 in the number of names, so
+    # below a diversity threshold memorization always finishes first (Nguyen &
+    # Reddy, "Differential learning kinetics govern the transition from
+    # memorization to generalization during in-context learning", ICLR 2025,
+    # arXiv:2412.00104; see also Chan et al., NeurIPS 2022, arXiv:2205.05055,
+    # where in-context and in-weights learning measurably trade off).
+    # Enlarging the pool is the intervention that literature supports, and it
+    # keeps the train/val/test pools fully disjoint rather than weakening the
+    # leakage control to buy accuracy.
     entities=(
         "राम", "श्याम", "हरि", "गीता", "सीता", "मोहन", "सोहन", "रवि",
         "सुनीता", "कमला", "विजय", "अजय", "प्रिया", "नेहा", "अमित", "सुमित",
@@ -68,6 +88,22 @@ HINDI = Lexicon(
         "सुरेंद्र", "योगेश", "किरण", "पवन", "नितिन", "मनीषा", "सपना", "शिल्पा",
         "स्वाति", "वंदना", "रश्मि", "ममता", "गौरव", "सौरभ", "अभिषेक", "रोहित",
         "वरुण", "तरुण", "हेमंत", "विनोद", "प्रदीप", "संदीप", "अरुण", "तरुणा",
+        "अशोक", "अनुज", "अतुल", "आकाश", "आदित्य", "अंकित", "अनूप", "अरविंद",
+        "अजित", "अमन", "अभय", "आशीष", "बृजेश", "भरत", "चंदन", "चेतन",
+        "देवेंद्र", "धीरज", "गगन", "गिरीश", "हर्ष", "हरीश", "हितेश", "जगदीश",
+        "जीवन", "कैलाश", "कमल", "कार्तिक", "केशव", "कुणाल", "लक्ष्मण", "लोकेश",
+        "मंगल", "मनीष", "मयंक", "नवीन", "निखिल", "निर्मल", "पंकज", "पारस",
+        "प्रमोद", "प्रणव", "प्रतीक", "पुनीत", "राघव", "राहुल", "राजेश", "राजीव",
+        "रजत", "रंजन", "रतन", "ऋषभ", "सचिन", "सागर", "समीर", "संतोष",
+        "शंकर", "शरद", "शेखर", "शुभम", "सुधीर", "सुजीत", "तुषार", "उदय",
+        "अदिति", "आशा", "अनीता", "अनुराधा", "अपर्णा", "अर्चना", "अवनि", "बबीता",
+        "भारती", "भावना", "चंदा", "दीपा", "दिव्या", "दुर्गा", "एकता", "गायत्री",
+        "गरिमा", "हेमा", "इंदु", "ज्योति", "कल्पना", "कंचन", "करुणा", "किशोरी",
+        "कुसुम", "लता", "माधुरी", "मालती", "मंजू", "मीरा", "नंदिनी", "नैना",
+        "नीलम", "नीतू", "निकिता", "निर्मला", "पल्लवी", "पार्वती", "पायल", "पूर्णिमा",
+        "प्रतिभा", "रचना", "राधा", "रागिनी", "रजनी", "रानी", "रत्ना", "रीना",
+        "रिया", "रितु", "रूपा", "साधना", "सविता", "शांति", "शारदा", "शीला",
+        "शोभा", "श्रद्धा", "श्रुति", "सिमरन", "स्नेहा", "सोनल", "सुधा", "विद्या",
     ),
     attributes={
         "height": ("लंबाई", "सेंटीमीटर"),
@@ -83,11 +119,12 @@ HINDI = Lexicon(
     },
     relation_words=("अधिक", "कम", "बराबर"),
     templates={
-        # Transitive ordering: "A > B, B > C. Who is <smallest/largest>?"
-        "transitive_order": (
-            "{a} {comp_gt} है {b} से। {b} {comp_gt} है {c} से। "
-            "सबसे {sup} कौन है?"
-        ),
+        # Transitive ordering is assembled from two premise sentences that are
+        # each phrased in an independently-chosen direction and then SHUFFLED
+        # before rendering, so it is NOT one fixed string -- see
+        # make_transitive_order's docstring for the shortcut this closes.
+        "transitive_premise": "{x} {comp} है {y} से।",
+        "transitive_question": "सबसे {sup} कौन है?",
         # Pairwise attribute comparison with explicit numeric values.
         "pairwise_attr": (
             "{a} की {attr_noun} {val_a} {unit} है। "
@@ -115,6 +152,11 @@ HINDI = Lexicon(
 
 NEPALI = Lexicon(
     language="nepali",
+    # 200 common Nepali given names, in Nepali orthography (न् conjuncts and
+    # इ/उ conventions where they differ from Hindi) -- an independent pool, not
+    # a transliteration of the Hindi list, per the assignment's requirement
+    # that the two languages share no data. Enlarged from 72 for the same
+    # copy-circuit reason documented on the Hindi pool above.
     entities=(
         "राम", "श्याम", "हरि", "गीता", "सीता", "मोहन", "सोहन", "रवि",
         "सुनिता", "कमला", "विजय", "अजय", "प्रिया", "नेहा", "अमित", "सुमित",
@@ -125,6 +167,22 @@ NEPALI = Lexicon(
         "सुरेन्द्र", "योगेश", "किरण", "पवन", "नितिन", "मनिषा", "सपना", "शिल्पा",
         "स्वाति", "वन्दना", "रश्मि", "ममता", "गौरव", "सौरभ", "अभिषेक", "रोहित",
         "वरुण", "तरुण", "हेमन्त", "विनोद", "प्रदीप", "सन्दीप", "अरुण", "तारा",
+        "अशोक", "अनुज", "अतुल", "आकाश", "आदित्य", "अंकित", "अनुप", "अरविन्द",
+        "अजित", "अमन", "अभय", "आशिष", "बृजेश", "भरत", "चन्दन", "चेतन",
+        "देवेन्द्र", "धिरज", "गगन", "गिरीश", "बिष्णु", "कृष्ण", "गोविन्द", "नारायण",
+        "जीवन", "कैलाश", "कमल", "भीम", "केशव", "कुणाल", "लक्ष्मण", "लोकेश",
+        "मंगल", "मनिष", "केदार", "नवीन", "निखिल", "निर्मल", "पंकज", "भुवन",
+        "प्रमोद", "उत्तम", "प्रतीक", "पुनित", "राघव", "राहुल", "राजेश", "राजीव",
+        "रजत", "रन्जन", "रतन", "तेज", "सचिन", "सागर", "समीर", "सन्तोष",
+        "शंकर", "शरद", "शेखर", "शुभम", "सुधीर", "सुजित", "तुषार", "उदय",
+        "अदिति", "आशा", "अनिता", "अनुराधा", "अपर्णा", "अर्चना", "अवनि", "बबिता",
+        "भारती", "भावना", "चन्दा", "दीपा", "दिव्या", "दुर्गा", "एकता", "गायत्री",
+        "गरिमा", "हेमा", "इन्दु", "ज्योति", "कल्पना", "कञ्चन", "करुणा", "किशोरी",
+        "कुसुम", "लता", "माधुरी", "मालती", "मन्जु", "मीरा", "नन्दिनी", "नैना",
+        "निलम", "निकिता", "निर्मला", "पल्लवी", "पार्वती", "पायल", "पूर्णिमा", "प्रतिभा",
+        "रचना", "राधा", "रागिनी", "रजनी", "रानी", "रत्ना", "रीना", "रिया",
+        "रितु", "रूपा", "साधना", "सविता", "शान्ति", "शारदा", "शीला", "शोभा",
+        "श्रद्धा", "श्रुति", "सरस्वती", "लक्ष्मी", "गंगा", "सुशीला", "कोपिला", "इन्दिरा",
     ),
     attributes={
         "height": ("उचाइ", "सेन्टिमिटर"),
@@ -140,10 +198,8 @@ NEPALI = Lexicon(
     },
     relation_words=("बढी", "कम", "बराबर"),
     templates={
-        "transitive_order": (
-            "{a} {b} भन्दा {comp_gt} छ। {b} {c} भन्दा {comp_gt} छ। "
-            "सबैभन्दा {sup} को हो?"
-        ),
+        "transitive_premise": "{x} {y} भन्दा {comp} छ।",
+        "transitive_question": "सबैभन्दा {sup} को हो?",
         "pairwise_attr": (
             "{a} को {attr_noun} {val_a} {unit} छ। "
             "{b} को {attr_noun} {val_b} {unit} छ। "

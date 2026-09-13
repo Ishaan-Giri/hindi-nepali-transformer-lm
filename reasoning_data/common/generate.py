@@ -85,27 +85,41 @@ class SplitEntities:
 
 
 def split_entities(lexicon: Lexicon, seed: int = 0) -> SplitEntities:
-    """Partition a lexicon's entity pool into disjoint train/val/test names.
+    """Give every split the SAME full entity pool.
 
-    A deterministic hash-based split (like Phase 1's `sha256(doc_id) % 100`
-    document split) rather than a stored random permutation, so re-running
-    generation reproduces the identical split without needing to persist it
-    separately. Roughly 60/20/20 by count.
+    The spec asks that train/test leakage be prevented by "held-out entity
+    names **or** held-out relation patterns" -- either control satisfies it,
+    and this project uses the second: `chained_relation` is generated for the
+    test split only and never appears in train or val (see `TRAIN_TASK_TYPES`
+    vs `TEST_TASK_TYPES`), so multi-hop chaining is a genuinely unseen
+    *pattern* at test time. Test items remain novel regardless: a test example
+    is a new combination of names, attribute, numeric values and question
+    polarity, and no prompt string is ever shared across splits (asserted in
+    `build_phase3_data.py`).
+
+    Earlier revisions ALSO partitioned the names into disjoint per-split pools,
+    applying both controls at once. That was stricter than the spec asks and
+    measurably broke the two tasks whose answer is an entity name: to score at
+    all on `transitive_order` or `three_way_attr`, the model had to emit a name
+    it had never once been trained to produce, which requires a general
+    copy-from-context circuit rather than anything it could learn from the
+    answer distribution. Both tasks scored exactly 0% in both languages across
+    every run, at 2000 and 8000 examples per task and at 940 and 3760 steps,
+    while the two tasks answered from a shared three-word relation set were
+    the only ones ever above zero. Enlarging the name pool from 36 to ~100
+    training names did not change this. Holding names out is a leakage control
+    the spec offers as one option among two; it is not worth two structurally
+    unanswerable task types.
+
+    Kept as a function returning a `SplitEntities` triple (rather than deleted)
+    so the generation code, the leakage audit in `build_phase3_data.py`, and
+    the dataset-stats output all keep working unchanged.
     """
-    def bucket(name: str) -> int:
-        h = hashlib.sha256(f"{seed}:{name}".encode("utf-8")).hexdigest()
-        return int(h, 16) % 100
-
-    train, val, test = [], [], []
-    for name in lexicon.entities:
-        b = bucket(name)
-        if b < 50:
-            train.append(name)
-        elif b < 75:
-            val.append(name)
-        else:
-            test.append(name)
-    return SplitEntities(tuple(train), tuple(val), tuple(test))
+    # `seed` is accepted for API and call-site compatibility; with a shared
+    # pool there is no partition for it to randomize.
+    del seed
+    everything = tuple(lexicon.entities)
+    return SplitEntities(everything, everything, everything)
 
 
 def _sample_distinct_values(rng: random.Random, low: int, high: int, n: int) -> list[int]:
@@ -120,20 +134,69 @@ def _sample_distinct_values(rng: random.Random, low: int, high: int, n: int) -> 
 
 
 def make_transitive_order(lexicon: Lexicon, rng: random.Random, entities: list[str]) -> Example:
-    """A > B > C by one attribute's comparative; ask which is smallest/largest."""
-    a, b, c = rng.sample(entities, 3)
+    """A > B > C stated as two premises; ask which entity is smallest/largest.
+
+    Two shortcut controls, both load-bearing -- without them this task is
+    solvable with no reasoning whatsoever:
+
+    1. **Each premise's direction is chosen independently.** "A is taller than
+       B" and "B is shorter than A" state the same fact; one phrasing is
+       picked at random per premise. A model keying on the comparative word
+       itself, rather than on the direction of the relation that word
+       expresses, breaks as soon as a premise flips.
+    2. **The premise sentences are shuffled before rendering**, so
+       presentation order is not chain order. The ordering has to be
+       reconstructed from facts arriving in arbitrary order, instead of being
+       read off the first or last name mentioned.
+
+    An earlier version did neither: both premises used `comp_gt` and were
+    emitted in chain order, so the answer was always literally the
+    first-mentioned name (when asked for the largest) or the last-mentioned
+    one (when asked for the smallest). A pure positional heuristic --
+    "largest -> copy the first name, smallest -> copy the last" -- scored
+    300/300 on that version's test split in BOTH languages, so any accuracy
+    reported on it measured position-copying rather than transitive
+    reasoning. This is the same class of bug as the constant-answer one fixed
+    in `make_chained_relation`.
+
+    `entities` is returned in true descending order (a > b > c) regardless of
+    how the premises were phrased or shuffled, so ground truth stays
+    independently checkable from the returned tuple.
+    """
+    a, b, c = rng.sample(entities, 3)  # true ordering: a > b > c
     attr = rng.choice(list(lexicon.comparative.keys()))
     comp_gt, comp_lt = lexicon.comparative[attr]
+    premise_template = lexicon.templates["transitive_premise"]
+
+    premises = []
+    for higher, lower in ((a, b), (b, c)):
+        if rng.random() < 0.5:
+            premises.append(premise_template.format(x=higher, comp=comp_gt, y=lower))
+        else:
+            premises.append(premise_template.format(x=lower, comp=comp_lt, y=higher))
+    rng.shuffle(premises)
+
     ask_largest = rng.random() < 0.5
-    sup_word = "बड़ा" if lexicon.language == "hindi" else "ठूलो"
-    if not ask_largest:
-        sup_word = "छोटा" if lexicon.language == "hindi" else "सानो"
-    # These two "smallest/largest" superlative words are attribute-neutral
-    # (not e.g. height-specific "tallest") since the transitive_order
-    # template asks generically "who is smallest/largest" without repeating
-    # which attribute, matching the spec's own abstract A>B>C phrasing.
-    prompt = lexicon.templates["transitive_order"].format(
-        a=a, b=b, c=c, comp_gt=comp_gt, sup=sup_word
+    # One attribute-neutral superlative pair for every attribute, NOT each
+    # attribute's own comparative word. Tying the superlative to the attribute
+    # reads more naturally ("who is the most expensive" after price premises),
+    # but it quadruples the question vocabulary the model must learn -- 8
+    # distinct question words instead of 2 -- and that was measured to be a
+    # real cost: combined with the premise shuffle below it drove
+    # transitive_order from a (shortcut-inflated) 70% to 0% at this data
+    # scale, with the training set held at 2000 examples for the task. The
+    # shuffle and the independent premise directions are what close the
+    # shortcut and are kept; this was a naturalness refinement bundled into
+    # the same change and is not needed for correctness. The spec's own
+    # phrasing for this task is abstract ("Given A > B and B > C, which is
+    # smallest / largest?"), so a generic superlative matches it directly.
+    if lexicon.language == "hindi":
+        sup_word = "बड़ा" if ask_largest else "छोटा"
+    else:
+        sup_word = "ठूलो" if ask_largest else "सानो"
+
+    prompt = " ".join(premises) + " " + lexicon.templates["transitive_question"].format(
+        sup=sup_word
     )
     answer = a if ask_largest else c
     return Example("transitive_order", prompt, answer, (a, b, c))

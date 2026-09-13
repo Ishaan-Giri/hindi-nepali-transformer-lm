@@ -224,9 +224,20 @@ def finetune(args: argparse.Namespace) -> None:
                     val_loss = evaluate(model, val_loader, device)
                     log_record({"step": step, "epoch": epoch_of(step), "val_loss": val_loss})
 
-                    ckpt_path = checkpoint_dir / f"step_{step}.pt"
-                    save_checkpoint(ckpt_path, model, optimizer, scheduler, step, run_config)
-                    print(f"saved finetune checkpoint: {ckpt_path}", flush=True)
+                    # Validation runs every epoch (it is cheap), but a
+                    # checkpoint is ~278MB of weights + optimizer state, so
+                    # saving every epoch costs 5.3GB per language at 20
+                    # epochs -- more than 10GB across both, which a single
+                    # Kaggle session's working directory cannot comfortably
+                    # hold, let alone download. Decoupled so the run can
+                    # train long without the disk becoming the limit. The
+                    # final step always saves, so the finished weights exist
+                    # regardless of the interval.
+                    completed_epochs = step // steps_per_epoch
+                    if step >= total_steps or completed_epochs % args.save_every_epochs == 0:
+                        ckpt_path = checkpoint_dir / f"step_{step}.pt"
+                        save_checkpoint(ckpt_path, model, optimizer, scheduler, step, run_config)
+                        print(f"saved finetune checkpoint: {ckpt_path}", flush=True)
 
             if not made_progress:
                 # train_loader is exhausted and step never advanced this
@@ -252,6 +263,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--weight-decay", type=float, default=0.01)
     parser.add_argument("--warmup-steps", type=int, default=50)
     parser.add_argument("--log-every", type=int, default=20)
+    parser.add_argument(
+        "--save-every-epochs", type=int, default=1,
+        help="Write a checkpoint every N epochs (the final step always writes one). "
+        "Each checkpoint is ~278MB, so raise this for long runs to keep the "
+        "checkpoint directory small enough to fit and download.",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--curriculum", action="store_true",

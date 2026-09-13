@@ -4,9 +4,9 @@
   "n_val": 1000,
   "n_test": 1200,
   "entity_pool_sizes": {
-    "train": 36,
-    "val": 20,
-    "test": 16
+    "train": 200,
+    "val": 200,
+    "test": 200
   },
   "task_type_counts": {
     "train": {
@@ -15,24 +15,23 @@
       "transitive_order": 2000
     },
     "val": {
-      "three_way_attr": 333,
+      "transitive_order": 334,
       "pairwise_attr": 333,
-      "transitive_order": 334
+      "three_way_attr": 333
     },
     "test": {
-      "transitive_order": 300,
-      "three_way_attr": 300,
       "pairwise_attr": 300,
-      "chained_relation": 300
+      "chained_relation": 300,
+      "transitive_order": 300,
+      "three_way_attr": 300
     }
   },
   "held_out_relation_pattern": "chained_relation (test-only, never in train/val)",
   "leakage_check": {
-    "train_val_overlap": [],
-    "train_test_overlap": [],
-    "val_test_overlap": [],
-    "train_entities_used": 36,
-    "val_entities_used": 20,
-    "test_entities_used": 16
+    "train_val_prompt_overlap": 0,
+    "train_test_prompt_overlap": 0,
+    "val_test_prompt_overlap": 0,
+    "entities_used": 200,
+    "shared_entity_pool": true
   }
 }

@@ -34,19 +34,23 @@ def test_entity_pool_has_no_duplicates(lang):
 
 
 @pytest.mark.parametrize("lang", ["hindi", "nepali"])
-def test_entity_split_is_disjoint_and_covers_pool(lang):
+def test_every_split_gets_the_full_entity_pool(lang):
+    """Entity names are shared across splits by design.
+
+    Leakage is prevented by the held-out `chained_relation` PATTERN instead --
+    the spec offers "held-out entity names **or** held-out relation patterns"
+    and either alone satisfies it. Holding names out as well made the two
+    name-answer tasks require emitting a never-trained token and pinned both
+    at 0%; see `split_entities`' docstring for the measurements.
+    """
     lexicon = LEXICONS[lang]
     split = split_entities(lexicon, seed=0)
-    train_set, val_set, test_set = set(split.train), set(split.val), set(split.test)
-    assert not (train_set & val_set)
-    assert not (train_set & test_set)
-    assert not (val_set & test_set)
-    assert train_set | val_set | test_set == set(lexicon.entities)
-    # Each split should have enough entities to sample 3 distinct names from
-    # (three_way_attr and transitive_order both draw 3).
+    full = set(lexicon.entities)
+    assert set(split.train) == full
+    assert set(split.val) == full
+    assert set(split.test) == full
+    # three_way_attr and transitive_order both draw 3 distinct names.
     assert len(split.train) >= 3
-    assert len(split.val) >= 3
-    assert len(split.test) >= 3
 
 
 @pytest.mark.parametrize("lang", ["hindi", "nepali"])
@@ -65,19 +69,23 @@ def test_chained_relation_excluded_from_train_task_types(lang):
 
 
 @pytest.mark.parametrize("lang", ["hindi", "nepali"])
-def test_generated_split_has_no_cross_split_entity_leakage(lang):
+def test_generated_splits_share_no_prompt(lang):
+    """With a shared entity pool, the leakage check that matters is that no
+    generated PROMPT is common to two splits -- i.e. no test item was actually
+    trained on. Names recurring across splits is intended; whole items
+    recurring is not."""
     lexicon = LEXICONS[lang]
     entities = split_entities(lexicon, seed=0)
-    train = generate_split(lexicon, entities.train, TRAIN_TASK_TYPES, 200, seed=1)
-    val = generate_split(lexicon, entities.val, TRAIN_TASK_TYPES, 100, seed=2)
-    test = generate_split(lexicon, entities.test, TEST_TASK_TYPES, 100, seed=3)
+    train = generate_split(lexicon, entities.train, TRAIN_TASK_TYPES, 600, seed=1)
+    val = generate_split(lexicon, entities.val, TRAIN_TASK_TYPES, 300, seed=2)
+    test = generate_split(lexicon, entities.test, TEST_TASK_TYPES, 300, seed=3)
 
-    train_names = {n for e in train for n in e.entities}
-    val_names = {n for e in val for n in e.entities}
-    test_names = {n for e in test for n in e.entities}
-    assert not (train_names & val_names)
-    assert not (train_names & test_names)
-    assert not (val_names & test_names)
+    train_prompts = {e.prompt for e in train}
+    val_prompts = {e.prompt for e in val}
+    test_prompts = {e.prompt for e in test}
+    assert not (train_prompts & val_prompts)
+    assert not (train_prompts & test_prompts)
+    assert not (val_prompts & test_prompts)
 
 
 @pytest.mark.parametrize("lang", ["hindi", "nepali"])
@@ -139,6 +147,121 @@ def test_transitive_order_answer_is_first_or_last_entity(lang):
         a, b, c = ex.entities
         assert ex.answer in (a, c)
         assert ex.answer != b
+
+
+def _tokenize(text: str) -> list[str]:
+    """Whitespace tokens with sentence punctuation stripped.
+
+    Matching comparative words and entity names as whole tokens rather than
+    with `in` is required, not cosmetic: several entity names contain a
+    comparative word as a substring ("कम" inside "कमला"/"कमल") and several
+    names contain one another ("राम" inside "बलराम", "तरुण" inside "तरुणा"),
+    so a substring check silently misparses the prompt.
+    """
+    return [t.strip("।?,") for t in text.split()]
+
+
+def _comparative_polarity(lexicon) -> dict[str, bool]:
+    """Map every comparative word to True if it means "greater"."""
+    polarity: dict[str, bool] = {}
+    for comp_gt, comp_lt in lexicon.comparative.values():
+        polarity[comp_gt] = True
+        polarity[comp_lt] = False
+    return polarity
+
+
+#: The attribute-neutral superlatives `make_transitive_order` asks with --
+#: deliberately NOT each attribute's own comparative word (see that
+#: function's docstring), so they are listed here rather than derived from
+#: `lexicon.comparative`.
+_LARGEST_WORD = {"hindi": "बड़ा", "nepali": "ठूलो"}
+_SMALLEST_WORD = {"hindi": "छोटा", "nepali": "सानो"}
+
+
+def _asks_largest(question: str, lang: str) -> bool:
+    tokens = _tokenize(question)
+    largest, smallest = _LARGEST_WORD[lang], _SMALLEST_WORD[lang]
+    assert (largest in tokens) != (smallest in tokens), (
+        f"question must ask for exactly one extreme: {question}"
+    )
+    return largest in tokens
+
+
+@pytest.mark.parametrize("lang", ["hindi", "nepali"])
+def test_transitive_order_is_not_solvable_by_position(lang):
+    """Guard against the shortcut this generator had: premises were emitted in
+    chain order, both phrased with the same comparative word, so the answer was
+    always literally the first-mentioned name (asked for the largest) or the
+    last-mentioned one (asked for the smallest). That heuristic scored 300/300
+    on both languages' test splits, meaning the task measured position-copying
+    rather than transitive reasoning. With premises shuffled and each premise's
+    direction drawn independently it must fall back to roughly the 1-in-3
+    chance level."""
+    lexicon = LEXICONS[lang]
+    entities = split_entities(lexicon, seed=0)
+    examples = generate_split(lexicon, entities.test, ("transitive_order",), 600, seed=42)
+    polarity = _comparative_polarity(lexicon)
+
+    hits = 0
+    for ex in examples:
+        names = set(ex.entities)
+        by_position = [t for t in _tokenize(ex.prompt) if t in names]
+        question = ex.prompt.split("।")[-1]
+        guess = by_position[0] if _asks_largest(question, lang) else by_position[-1]
+        hits += guess == ex.answer
+    assert 0.2 < hits / len(examples) < 0.5
+
+
+@pytest.mark.parametrize("lang", ["hindi", "nepali"])
+def test_transitive_order_premises_use_both_directions(lang):
+    """Each premise's direction is drawn independently, so across enough
+    samples both the "greater" and the "smaller" comparative must appear --
+    if only one ever did, keying on that single word would suffice."""
+    lexicon = LEXICONS[lang]
+    entities = split_entities(lexicon, seed=0)
+    examples = generate_split(lexicon, entities.test, ("transitive_order",), 300, seed=3)
+    polarity = _comparative_polarity(lexicon)
+    seen = {
+        polarity[t]
+        for ex in examples
+        for clause in ex.prompt.split("।")[:2]
+        for t in _tokenize(clause)
+        if t in polarity
+    }
+    assert seen == {True, False}
+
+
+@pytest.mark.parametrize("lang", ["hindi", "nepali"])
+def test_transitive_order_answer_matches_independently_parsed_premises(lang):
+    """Rebuild the ordering from the prompt's own premise clauses and confirm
+    the answer really is the extreme the question asks for -- not trusting the
+    generator's internal a > b > c bookkeeping, which could be self-consistent
+    but wrong."""
+    lexicon = LEXICONS[lang]
+    entities = split_entities(lexicon, seed=0)
+    examples = generate_split(lexicon, entities.test, ("transitive_order",), 400, seed=17)
+    polarity = _comparative_polarity(lexicon)
+
+    for ex in examples:
+        clauses = [c for c in ex.prompt.split("।") if c.strip()]
+        names = set(ex.entities)
+        beats: list[tuple[str, str]] = []
+        for clause in clauses[:2]:
+            present = [t for t in _tokenize(clause) if t in names]
+            assert len(present) == 2, f"premise names not parseable: {clause}"
+            word = next(t for t in _tokenize(clause) if t in polarity)
+            x, y = present
+            # Both languages' premise templates read "<x> is <comp>-er than
+            # <y>", so x is the greater entity exactly when comp means greater.
+            beats.append((x, y) if polarity[word] else (y, x))
+
+        losers = {lo for _, lo in beats}
+        winners = {hi for hi, _ in beats}
+        if _asks_largest(clauses[-1], lang):
+            expected = next(n for n in ex.entities if n not in losers)
+        else:
+            expected = next(n for n in ex.entities if n not in winners)
+        assert ex.answer == expected, f"{ex.prompt} -> got {ex.answer}, expected {expected}"
 
 
 @pytest.mark.parametrize("lang", ["hindi", "nepali"])

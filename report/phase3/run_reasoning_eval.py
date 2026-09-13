@@ -21,7 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import sentencepiece as spm
@@ -114,6 +114,79 @@ def evaluate_model(
     return accuracy_by_task, rows
 
 
+def chance_baselines(examples: list[dict]) -> dict:
+    """Per-task-type reference scores, so each reported accuracy can be read
+    as better or worse than a trivial strategy rather than in isolation.
+
+    Two baselines, because the task types have structurally different answer
+    spaces and a single notion of "chance" would misrepresent one of them:
+
+      - `majority_class`: always answer that task's most common gold answer.
+        This is the bar for the fixed-label tasks, whose answer set is the
+        three relation words -- 33% is NOT their chance level, because the
+        three labels are not equally frequent.
+      - `random_prompt_entity`: pick uniformly among the distinct entity names
+        the prompt actually mentions. This is the bar for tasks whose answer
+        is a name copied out of the prompt, and scoring BELOW it means the
+        model is not even selecting among the candidates it was shown, which
+        is a different (and worse) failure than reasoning over them wrongly.
+      - `random_least_mentioned_entity`: the same, but first discarding the
+        entities that are mentioned MORE often than the rarest ones. This is
+        the honest bar for `transitive_order`, and materially higher than the
+        naive one: in a 3-entity chain (A>B, B>C) the middle entity B is
+        necessarily stated in both premises while A and C appear once each,
+        and the answer is never B -- so simply dropping the twice-mentioned
+        name narrows three candidates to two and scores 0.50 rather than
+        0.333, with no reasoning at all. Reporting only the naive 0.333 would
+        overstate this task's headroom by ~17 points. For `three_way_attr`,
+        where every entity is mentioned exactly once, the two coincide.
+
+    All are derived from the test split itself rather than hardcoded, so they
+    stay correct if the generator's answer distribution, entity count, or
+    template structure changes.
+    """
+    by_task: dict[str, list[dict]] = defaultdict(list)
+    for ex in examples:
+        by_task[ex["task_type"]].append(ex)
+
+    baselines = {}
+    for task, rows in by_task.items():
+        counts = Counter(r["answer"] for r in rows)
+        entry = {
+            "majority_class": counts.most_common(1)[0][1] / len(rows),
+            "n_distinct_gold_answers": len(counts),
+        }
+        # Only meaningful where the answer really is one of the prompt's own
+        # named entities (transitive_order / three_way_attr), not where it is
+        # an abstract relation word.
+        if all(r["answer"] in r.get("entities", ()) for r in rows):
+            entry["random_prompt_entity"] = sum(
+                1 / len(set(r["entities"])) for r in rows
+            ) / len(rows)
+            entry["random_least_mentioned_entity"] = sum(
+                1 / len(_least_mentioned(r)) for r in rows
+            ) / len(rows)
+        baselines[task] = entry
+    return baselines
+
+
+def _least_mentioned(example: dict) -> list[str]:
+    """The prompt's entity names that occur the fewest times in it.
+
+    Counts whole whitespace tokens, not substrings: entity names routinely
+    contain one another ("राम" inside "बलराम", "तरुण" inside "तरुणा"), so a
+    substring count would silently inflate some names' frequency and shrink
+    the candidate set.
+    """
+    names = set(example["entities"])
+    counts = Counter(
+        token.strip("।?,") for token in example["prompt"].split()
+    )
+    per_name = {n: counts.get(n, 0) for n in names}
+    fewest = min(per_name.values())
+    return [n for n, c in per_name.items() if c == fewest]
+
+
 def build_qualitative_examples(rows: list[dict], n_per_task: int = 2) -> dict:
     """Pick a few success and failure examples per task type, for the report."""
     by_task: dict[str, list[dict]] = defaultdict(list)
@@ -157,9 +230,13 @@ def run_language(
         "finetuned": build_qualitative_examples(finetuned_rows),
     }
 
+    baselines = chance_baselines(examples)
+    print(f"[{lang}] chance baselines: {json.dumps(baselines)}", flush=True)
+
     result = {
         "language": lang,
         "n_test_examples": len(examples),
+        "chance_baselines": baselines,
         "pretrained_accuracy": pretrained_acc,
         "finetuned_accuracy": finetuned_acc,
         "qualitative_examples": qualitative,
