@@ -31,7 +31,10 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from hindi.finetune.data import build_finetune_dataloader  # noqa: E402
+from hindi.finetune.data import (  # noqa: E402
+    build_finetune_dataloader,
+    build_staged_finetune_dataloader,
+)
 from hindi.model.transformer import TransformerLM  # noqa: E402
 from hindi.train.checkpoint import (  # noqa: E402
     find_latest_checkpoint,
@@ -137,9 +140,30 @@ def finetune(args: argparse.Namespace) -> None:
     else:
         print("no finetune checkpoint found, starting from the pretrained checkpoint", flush=True)
 
-    train_loader = build_finetune_dataloader(
-        args.train_data, args.tokenizer, args.max_len, args.batch_size, shuffle=True
-    )
+    if args.curriculum:
+        # Two-phase curriculum + replay: three_way_attr is withheld until
+        # `introduce_at_step`, then mixed in alongside continued replay of
+        # the two task types that already finetune well -- see
+        # hindi/finetune/data.py::StagedBatchSampler for the full rationale
+        # (a real 0% exact-match result on three_way_attr under flat random
+        # shuffling, not reproduced by more data of the same shape alone).
+        introduce_at_step = round(total_steps * args.curriculum_easy_fraction)
+        train_loader = build_staged_finetune_dataloader(
+            args.train_data, args.tokenizer, args.max_len, args.batch_size,
+            easy_types=("pairwise_attr", "transitive_order"),
+            hard_types=("three_way_attr",),
+            total_steps=total_steps - start_step,
+            introduce_at_step=max(0, introduce_at_step - start_step),
+            seed=args.seed,
+        )
+        run_config["curriculum"] = {
+            "easy_fraction": args.curriculum_easy_fraction,
+            "introduce_at_step": introduce_at_step,
+        }
+    else:
+        train_loader = build_finetune_dataloader(
+            args.train_data, args.tokenizer, args.max_len, args.batch_size, shuffle=True
+        )
     val_loader = build_finetune_dataloader(
         args.val_data, args.tokenizer, args.max_len, args.batch_size, shuffle=False
     )
@@ -229,6 +253,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--warmup-steps", type=int, default=50)
     parser.add_argument("--log-every", type=int, default=20)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--curriculum", action="store_true",
+        help="Two-phase curriculum + replay: train on pairwise_attr/transitive_order "
+        "only for the first --curriculum-easy-fraction of steps, then introduce "
+        "three_way_attr while continuing to replay the two easy task types. "
+        "See hindi/finetune/data.py::StagedBatchSampler.",
+    )
+    parser.add_argument(
+        "--curriculum-easy-fraction", type=float, default=0.4,
+        help="Fraction of total_steps spent on easy task types only before "
+        "three_way_attr is introduced. Ignored unless --curriculum is set.",
+    )
     return parser
 
 

@@ -70,6 +70,13 @@ class ReasoningDataset(Dataset):
     def __len__(self) -> int:
         return len(self.examples)
 
+    def task_types(self) -> list[str]:
+        """The `task_type` field of every example, in dataset order --
+        used by staged/curriculum batch samplers to filter which indices
+        are eligible at a given point in training (see `StagedBatchSampler`
+        below); the dataset itself stays a plain flat list either way."""
+        return [ex["task_type"] for ex in self.examples]
+
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
         processor = self._tokenizer()
         example = self.examples[idx]
@@ -108,6 +115,128 @@ class ReasoningDataset(Dataset):
         # pretraining's own (input, target) convention exactly, just with
         # -100 masking most of the prompt instead of scoring every position.
         return input_and_target[:-1], labels[1:]
+
+
+class StagedBatchSampler(torch.utils.data.Sampler[list[int]]):
+    """Two-phase curriculum batch sampler: an "easy" phase using only the
+    task types already known to finetune well, then a "composition" phase
+    that introduces the harder task type while continuing to replay the
+    easy ones in every batch.
+
+    Motivated by a real observed failure: `three_way_attr` (find the entity
+    with the max/min of three stated numeric values -- the one task type
+    requiring binding three separate (name, value) pairs and taking an
+    argmax over them) stayed at 0% exact-match accuracy after finetuning on
+    a flat, fully-shuffled 6000-example mix, even after oversampling that
+    task type 4x (2000 -> 8000 examples) with everything else held fixed --
+    ruling out plain data-starvation as the cause. Research on compositional
+    generalization in transformers (e.g. Nichani et al., "Learning
+    Compositional Functions with Transformers from Easy-to-Hard Data", COLT
+    2025) finds that composite tasks built from sub-skills a model already
+    has can fail under direct/random-order training but succeed when the
+    easier sub-skills are established first and the harder composite task
+    is introduced afterward -- this sampler is the minimal version of that
+    idea: not a separate multi-stage pipeline, just a batch-composition
+    schedule within one ordinary training loop.
+
+    Every batch after the introduction step still draws a
+    `replay_fraction` share from the easy task types (not just the new
+    one), to hedge the catastrophic-forgetting risk documented for
+    curriculum/task-ordering in continual-learning literature -- without
+    replay, a later-introduced task type can crowd out gradient signal for
+    earlier ones entirely.
+
+    Args:
+        task_types: The `task_type` string of every dataset index, in
+            order (from `ReasoningDataset.task_types()`).
+        easy_types: Task types available from step 0.
+        hard_types: Task types withheld until `introduce_at_step`.
+        total_steps: Total optimizer steps this sampler will be asked to
+            produce batches for.
+        introduce_at_step: Step at which `hard_types` examples start being
+            drawn. Steps before this are 100% `easy_types`.
+        batch_size: Examples per yielded batch.
+        replay_fraction: Once `hard_types` are introduced, the fraction of
+            each batch still drawn from `easy_types` (the rest from
+            whichever types are currently eligible, easy or hard, drawn
+            together) -- keeps a steady stream of the already-working
+            skills' gradient signal rather than an abrupt full switch.
+        seed: RNG seed, for reproducibility.
+    """
+
+    def __init__(
+        self,
+        task_types: list[str],
+        easy_types: tuple[str, ...],
+        hard_types: tuple[str, ...],
+        total_steps: int,
+        introduce_at_step: int,
+        batch_size: int,
+        replay_fraction: float = 0.34,
+        seed: int = 0,
+    ):
+        self.total_steps = total_steps
+        self.introduce_at_step = introduce_at_step
+        self.batch_size = batch_size
+        self.replay_fraction = replay_fraction
+        self.rng = torch.Generator().manual_seed(seed)
+
+        self.easy_indices = [i for i, t in enumerate(task_types) if t in easy_types]
+        self.hard_indices = [i for i, t in enumerate(task_types) if t in hard_types]
+        if not self.easy_indices:
+            raise ValueError("no dataset examples match any easy_types")
+        if not self.hard_indices:
+            raise ValueError("no dataset examples match any hard_types")
+
+    def __len__(self) -> int:
+        return self.total_steps
+
+    def _sample_indices(self, pool: list[int], n: int) -> list[int]:
+        choice = torch.randint(len(pool), (n,), generator=self.rng)
+        return [pool[i] for i in choice.tolist()]
+
+    def __iter__(self) -> Iterator[list[int]]:
+        for step in range(self.total_steps):
+            if step < self.introduce_at_step:
+                yield self._sample_indices(self.easy_indices, self.batch_size)
+            else:
+                n_replay = max(1, round(self.batch_size * self.replay_fraction))
+                n_new = self.batch_size - n_replay
+                batch = self._sample_indices(self.easy_indices, n_replay)
+                batch += self._sample_indices(self.hard_indices, n_new)
+                yield batch
+
+
+def build_staged_finetune_dataloader(
+    jsonl_path: Path,
+    tokenizer_model: Path,
+    max_len: int,
+    batch_size: int,
+    easy_types: tuple[str, ...],
+    hard_types: tuple[str, ...],
+    total_steps: int,
+    introduce_at_step: int,
+    seed: int = 0,
+) -> torch.utils.data.DataLoader:
+    """Build a DataLoader that yields `total_steps` batches under the
+    two-phase curriculum + replay schedule (see `StagedBatchSampler`).
+
+    Unlike `build_finetune_dataloader`, this DataLoader has a fixed,
+    predetermined number of batches (`total_steps`) rather than iterating
+    once per epoch over the dataset -- the training loop should consume it
+    with a single `for` pass, not wrap it in its own epoch loop.
+    """
+    dataset = ReasoningDataset(jsonl_path, tokenizer_model, max_len)
+    sampler = StagedBatchSampler(
+        task_types=dataset.task_types(),
+        easy_types=easy_types,
+        hard_types=hard_types,
+        total_steps=total_steps,
+        introduce_at_step=introduce_at_step,
+        batch_size=batch_size,
+        seed=seed,
+    )
+    return torch.utils.data.DataLoader(dataset, batch_sampler=sampler)
 
 
 def build_finetune_dataloader(

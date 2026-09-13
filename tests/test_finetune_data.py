@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hindi" / "finetune
 
 import sentencepiece as spm  # noqa: E402
 
-from hindi.finetune.data import ReasoningDataset  # noqa: E402
+from hindi.finetune.data import ReasoningDataset, StagedBatchSampler  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TOKENIZER = REPO_ROOT / "hindi" / "tokenizer" / "hindi_tokenizer.model"
@@ -119,3 +119,100 @@ def test_multiple_examples_are_independent(tmp_path):
     ids0, labels0 = dataset[0]
     ids1, labels1 = dataset[1]
     assert not (ids0 == ids1).all()
+
+
+def _task_types_for_sampler():
+    # 10 "easy" indices, 5 "hard" indices, interleaved -- enough to draw
+    # batches of 8 from either pool without running out.
+    return (["easy_a"] * 5 + ["easy_b"] * 5 + ["hard"] * 5)
+
+
+def test_staged_sampler_yields_only_easy_types_before_introduction():
+    task_types = _task_types_for_sampler()
+    sampler = StagedBatchSampler(
+        task_types=task_types,
+        easy_types=("easy_a", "easy_b"),
+        hard_types=("hard",),
+        total_steps=5,
+        introduce_at_step=5,
+        batch_size=4,
+        seed=0,
+    )
+    for batch_indices in sampler:
+        assert all(task_types[i] in ("easy_a", "easy_b") for i in batch_indices)
+
+
+def test_staged_sampler_introduces_hard_type_at_the_right_step():
+    task_types = _task_types_for_sampler()
+    sampler = StagedBatchSampler(
+        task_types=task_types,
+        easy_types=("easy_a", "easy_b"),
+        hard_types=("hard",),
+        total_steps=6,
+        introduce_at_step=3,
+        batch_size=4,
+        seed=0,
+    )
+    batches = list(sampler)
+    for step, batch_indices in enumerate(batches):
+        types_in_batch = {task_types[i] for i in batch_indices}
+        if step < 3:
+            assert "hard" not in types_in_batch
+        else:
+            assert "hard" in types_in_batch
+
+
+def test_staged_sampler_replays_easy_types_after_introduction():
+    """Once the hard type is introduced, easy types must still appear in
+    every batch (replay) -- otherwise the earlier-learned skills would get
+    zero gradient signal for the rest of training."""
+    task_types = _task_types_for_sampler()
+    sampler = StagedBatchSampler(
+        task_types=task_types,
+        easy_types=("easy_a", "easy_b"),
+        hard_types=("hard",),
+        total_steps=10,
+        introduce_at_step=2,
+        batch_size=8,
+        replay_fraction=0.34,
+        seed=0,
+    )
+    for step, batch_indices in enumerate(sampler):
+        if step >= 2:
+            types_in_batch = {task_types[i] for i in batch_indices}
+            assert types_in_batch & {"easy_a", "easy_b"}
+            assert "hard" in types_in_batch
+
+
+def test_staged_sampler_yields_exactly_total_steps_batches():
+    task_types = _task_types_for_sampler()
+    sampler = StagedBatchSampler(
+        task_types=task_types,
+        easy_types=("easy_a", "easy_b"),
+        hard_types=("hard",),
+        total_steps=15,
+        introduce_at_step=5,
+        batch_size=4,
+        seed=0,
+    )
+    batches = list(sampler)
+    assert len(batches) == 15
+    assert len(sampler) == 15
+    for batch in batches:
+        assert len(batch) == 4
+
+
+def test_staged_sampler_raises_on_empty_easy_or_hard_pool():
+    task_types = ["hard", "hard", "hard"]
+    with pytest.raises(ValueError, match="easy_types"):
+        StagedBatchSampler(
+            task_types=task_types, easy_types=("nonexistent",), hard_types=("hard",),
+            total_steps=5, introduce_at_step=2, batch_size=2,
+        )
+
+    task_types = ["easy", "easy", "easy"]
+    with pytest.raises(ValueError, match="hard_types"):
+        StagedBatchSampler(
+            task_types=task_types, easy_types=("easy",), hard_types=("nonexistent",),
+            total_steps=5, introduce_at_step=2, batch_size=2,
+        )
