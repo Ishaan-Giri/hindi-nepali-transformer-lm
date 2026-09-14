@@ -240,6 +240,89 @@ never sharing a GPU or training process) and are resumable via
 `report/phase2/report_phase2.md` section 2 for the full pretraining setup and loss
 curves.
 
+## Phase 3: reasoning finetuning
+
+Full write-up with results, attention analysis and the four required questions:
+`report/phase3/report_phase3.md`.
+
+### Finetuned checkpoints
+
+Both models' finetuned checkpoints (`checkpoints_finetuned/hindi/`,
+`checkpoints_finetuned/nepali/` -- gitignored, per the assignment's large-artifact
+policy) are on Google Drive:
+
+**Drive folder (contains both languages' finetuned checkpoints):**
+<!-- TODO: paste the shareable Drive folder URL here, set to "anyone with the link can view" -->
+
+| Language | Checkpoint | Step | Params | Contents |
+| --- | --- | --- | --- | --- |
+| Hindi (Model H) | `checkpoints_finetuned/hindi/step_940.pt` | 940 | 25,379,840 | model weights, optimizer state, scheduler state, step, config |
+| Nepali (Model L) | `checkpoints_finetuned/nepali/step_940.pt` | 940 | 25,379,840 | model weights, optimizer state, scheduler state, step, config |
+
+Each language's `checkpoints_finetuned/<lang>/finetune_log.jsonl` (per-step training loss
+and per-epoch validation loss) is included alongside its checkpoint in the same folder.
+The format is identical to pretraining's and is resumable via the same
+`<lang>/train/checkpoint.py` -- finetuning reuses that module unchanged rather than
+introducing a second checkpoint mechanism.
+
+### Reproduction steps
+
+Deterministic given the same seed; no step requires re-running Phase 1 or Phase 2.
+
+**1. Regenerate the synthetic reasoning datasets** (seed 0, ~10 seconds, CPU):
+
+```bash
+python build_phase3_data.py
+```
+
+Writes `<lang>/data/reasoning/{train,val,test}.jsonl` (6,000 / 1,000 / 1,200 examples per
+language) and `report/phase3/dataset_stats_<lang>.json`. The datasets are also committed,
+so this step only needs running to verify reproducibility -- it regenerates them
+byte-identically. Leakage assertions (zero prompt overlap between splits; the
+`chained_relation` pattern absent from train and val) run automatically and fail the build
+if violated.
+
+**2. Finetune each model from its own Phase 2 checkpoint** (GPU; ~5 min/language on a
+Kaggle T4). Requires `checkpoints/<lang>/step_7629.pt` from Phase 2 -- download from the
+Drive folder above if not present locally, since checkpoints are gitignored:
+
+```bash
+python hindi/finetune/train.py \
+    --config hindi/configs/model.yaml \
+    --tokenizer hindi/tokenizer/hindi_tokenizer.model \
+    --pretrained-checkpoint checkpoints/hindi/step_7629.pt \
+    --train-data hindi/data/reasoning/train.jsonl \
+    --val-data hindi/data/reasoning/val.jsonl \
+    --train-size 6000 \
+    --checkpoint-dir checkpoints_finetuned/hindi \
+    --max-len 64 --batch-size 32 \
+    --epochs 5 --peak-lr 5e-5 --warmup-steps 50 --save-every-epochs 1
+```
+
+Same command for Nepali with `nepali` substituted throughout. The tokenizer and vocabulary
+stay frozen (the Phase 1 8,000-piece model, never retrained), and the run aborts if
+`--config` does not match the pretrained checkpoint's architecture exactly.
+
+**3. Evaluate** (GPU recommended; CPU works):
+
+```bash
+python report/phase3/run_reasoning_eval.py --langs hindi nepali \
+    --pretrained-checkpoint-root checkpoints \
+    --finetuned-checkpoint-root checkpoints_finetuned \
+    --out-dir report/phase3
+
+python report/phase3/run_attention_comparison.py --langs hindi nepali \
+    --pretrained-checkpoint-root checkpoints \
+    --finetuned-checkpoint-root checkpoints_finetuned \
+    --out-dir report/phase3
+```
+
+The first writes `report/phase3/reasoning_results_<lang>.json` (per-task pretrained and
+finetuned exact-match accuracy, per-task chance baselines, and qualitative
+success/failure examples). The second reuses the Phase 2 attention toolkit unchanged and
+writes `report/phase3/attention_comparison_<lang>.json` plus pretrained-vs-finetuned
+heatmaps for an early and a late layer into `report/phase3/plots/`.
+
 ## Tests
 
 ```bash
