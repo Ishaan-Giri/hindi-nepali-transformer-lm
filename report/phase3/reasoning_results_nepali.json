@@ -1,0 +1,258 @@
+{
+  "language": "nepali",
+  "n_test_examples": 1200,
+  "chance_baselines": {
+    "three_way_attr": {
+      "majority_class": 0.03,
+      "n_distinct_gold_answers": 70,
+      "random_prompt_entity": 0.3333333333333333,
+      "random_least_mentioned_entity": 0.3333333333333333
+    },
+    "transitive_order": {
+      "majority_class": 0.02666666666666667,
+      "n_distinct_gold_answers": 71,
+      "random_prompt_entity": 0.3333333333333333,
+      "random_least_mentioned_entity": 0.5
+    },
+    "chained_relation": {
+      "majority_class": 0.5266666666666666,
+      "n_distinct_gold_answers": 2
+    },
+    "pairwise_attr": {
+      "majority_class": 0.4033333333333333,
+      "n_distinct_gold_answers": 3
+    }
+  },
+  "pretrained_accuracy": {
+    "three_way_attr": 0.0,
+    "transitive_order": 0.0,
+    "chained_relation": 0.0,
+    "pairwise_attr": 0.0,
+    "overall": 0.0
+  },
+  "finetuned_accuracy": {
+    "three_way_attr": 0.37,
+    "transitive_order": 0.43333333333333335,
+    "chained_relation": 0.5266666666666666,
+    "pairwise_attr": 0.43333333333333335,
+    "overall": 0.44083333333333335
+  },
+  "qualitative_examples": {
+    "pretrained": {
+      "three_way_attr": {
+        "successes": [],
+        "failures": [
+          {
+            "task_type": "three_way_attr",
+            "prompt": "प्रकाश को उचाइ 147 सेन्टिमिटर छ। ललिता को उचाइ 194 सेन्टिमिटर छ। मोहन को उचाइ 139 सेन्टिमिटर छ। सबैभन्दा बढी उचाइ कसको छ?",
+            "gold_answer": "ललिता",
+            "generated_answer": "काठमाडौं । नेपाल राष्ट्र बैंकले चालु आर्थिक वर्षको मौद्रिक नीति सार्वजनिक गरेको",
+            "correct": false
+          },
+          {
+            "task_type": "three_way_attr",
+            "prompt": "सन्दीप को परिमाण 66 किलो छ। ममता को परिमाण 5 किलो छ। प्रदीप को परिमाण 9 किलो छ। सबैभन्दा कम परिमाण कसको छ?",
+            "gold_answer": "ममता",
+            "generated_answer": "काठमाडौं । नेपाल राष्ट्र बैंकले चालु आर्थिक वर्षको मौद्रिक नीति सार्वजनिक गरेको",
+            "correct": false
+          }
+        ]
+      },
+      "transitive_order": {
+        "successes": [],
+        "failures": [
+          {
+            "task_type": "transitive_order",
+            "prompt": "सीता नरेन्द्र भन्दा कम छ। नरेन्द्र पवन भन्दा कम छ। सबैभन्दा ठूलो को हो?",
+            "gold_answer": "पवन",
+            "generated_answer": "काठमाडौं । नेपाल राष्ट्र बैंकले चालु आर्थिक वर्षको मौद्रिक नीति सार्वजनिक गरेको",
+            "correct": false
+          },
+          {
+            "task_type": "transitive_order",
+            "prompt": "पवन राम भन्दा सस्तो छ। पवन विजय भन्दा महँगो छ। सबैभन्दा ठूलो को हो?",
+            "gold_answer": "राम",
+            "generated_answer": "काठमाडौं । नेपाल राष्ट्र बैंकले चालु आर्थिक वर्षको मौद्रिक नीति सार्वजनिक गरेको",
+            "correct": false
+          }
+        ]
+      },
+      "chained_relation": {
+        "successes": [],
+        "failures": [
+          {
+            "task_type": "chained_relation",
+            "prompt": "संजय प्रकाश भन्दा कान्छो छ। प्रकाश वन्दना भन्दा कान्छो छ। संजय र वन्दना बीच के सम्बन्ध छ -- संजय वन्दना भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "कम",
+            "generated_answer": "काठमाडौं । नेपाल राष्ट्र बैंकले चालु आर्थिक वर्षको मौद्रिक नीति सार्वजनिक गरेको",
+            "correct": false
+          },
+          {
+            "task_type": "chained_relation",
+            "prompt": "वरुण अञ्जली भन्दा बढी छ। अञ्जली तारा भन्दा बढी छ। वरुण र तारा बीच के सम्बन्ध छ -- वरुण तारा भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "बढी",
+            "generated_answer": "काठमाडौं । नेपाल राष्ट्र बैंकले चालु आर्थिक वर्षको मौद्रिक नीतिको अर्ध",
+            "correct": false
+          }
+        ]
+      },
+      "pairwise_attr": {
+        "successes": [],
+        "failures": [
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "अभिषेक को मूल्य 4967 रुपैयाँ छ। गीता को मूल्य 384 रुपैयाँ छ। के अभिषेक को मूल्य गीता भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "बढी",
+            "generated_answer": "काठमाडौं । नेपाल राष्ट्र बैंकले चालु आर्थिक वर्षको मौद्रिक नीति सार्वजनिक गरेको",
+            "correct": false
+          },
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "विजय को उमेर 90 वर्ष छ। सुनिता को उमेर 14 वर्ष छ। के विजय को उमेर सुनिता भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "बढी",
+            "generated_answer": "काठमाडौं । नेपाल राष्ट्र बैंकले चालु आर्थिक वर्षको मौद्रिक नीति सार्वजनिक गरेको",
+            "correct": false
+          }
+        ]
+      }
+    },
+    "finetuned": {
+      "three_way_attr": {
+        "successes": [
+          {
+            "task_type": "three_way_attr",
+            "prompt": "सरिता को उमेर 9 वर्ष छ। विजय को उमेर 70 वर्ष छ। किरण को उमेर 53 वर्ष छ। सबैभन्दा कम उमेर कसको छ?",
+            "gold_answer": "सरिता",
+            "generated_answer": "सरिता",
+            "correct": true
+          },
+          {
+            "task_type": "three_way_attr",
+            "prompt": "शिल्पा को मूल्य 1527 रुपैयाँ छ। सुनिता को मूल्य 1013 रुपैयाँ छ। तरुण को मूल्य 1713 रुपैयाँ छ। सबैभन्दा कम मूल्य कसको छ?",
+            "gold_answer": "सुनिता",
+            "generated_answer": "सुनिता",
+            "correct": true
+          }
+        ],
+        "failures": [
+          {
+            "task_type": "three_way_attr",
+            "prompt": "प्रकाश को उचाइ 147 सेन्टिमिटर छ। ललिता को उचाइ 194 सेन्टिमिटर छ। मोहन को उचाइ 139 सेन्टिमिटर छ। सबैभन्दा बढी उचाइ कसको छ?",
+            "gold_answer": "ललिता",
+            "generated_answer": "मोहन",
+            "correct": false
+          },
+          {
+            "task_type": "three_way_attr",
+            "prompt": "सन्दीप को परिमाण 66 किलो छ। ममता को परिमाण 5 किलो छ। प्रदीप को परिमाण 9 किलो छ। सबैभन्दा कम परिमाण कसको छ?",
+            "gold_answer": "ममता",
+            "generated_answer": "प्रदीप",
+            "correct": false
+          }
+        ]
+      },
+      "transitive_order": {
+        "successes": [
+          {
+            "task_type": "transitive_order",
+            "prompt": "सीता नरेन्द्र भन्दा कम छ। नरेन्द्र पवन भन्दा कम छ। सबैभन्दा ठूलो को हो?",
+            "gold_answer": "पवन",
+            "generated_answer": "पवन",
+            "correct": true
+          },
+          {
+            "task_type": "transitive_order",
+            "prompt": "सीता अञ्जली भन्दा होचो छ। ललिता अञ्जली भन्दा अग्लो छ। सबैभन्दा ठूलो को हो?",
+            "gold_answer": "ललिता",
+            "generated_answer": "ललिता",
+            "correct": true
+          }
+        ],
+        "failures": [
+          {
+            "task_type": "transitive_order",
+            "prompt": "पवन राम भन्दा सस्तो छ। पवन विजय भन्दा महँगो छ। सबैभन्दा ठूलो को हो?",
+            "gold_answer": "राम",
+            "generated_answer": "विजय",
+            "correct": false
+          },
+          {
+            "task_type": "transitive_order",
+            "prompt": "नरेन्द्र निशा भन्दा कान्छो छ। मोहन निशा भन्दा जेठो छ। सबैभन्दा सानो को हो?",
+            "gold_answer": "नरेन्द्र",
+            "generated_answer": "निशा",
+            "correct": false
+          }
+        ]
+      },
+      "chained_relation": {
+        "successes": [
+          {
+            "task_type": "chained_relation",
+            "prompt": "संजय प्रकाश भन्दा कान्छो छ। प्रकाश वन्दना भन्दा कान्छो छ। संजय र वन्दना बीच के सम्बन्ध छ -- संजय वन्दना भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "कम",
+            "generated_answer": "कम",
+            "correct": true
+          },
+          {
+            "task_type": "chained_relation",
+            "prompt": "सीता मोहन भन्दा कम छ। मोहन वरुण भन्दा कम छ। सीता र वरुण बीच के सम्बन्ध छ -- सीता वरुण भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "कम",
+            "generated_answer": "कम",
+            "correct": true
+          }
+        ],
+        "failures": [
+          {
+            "task_type": "chained_relation",
+            "prompt": "वरुण अञ्जली भन्दा बढी छ। अञ्जली तारा भन्दा बढी छ। वरुण र तारा बीच के सम्बन्ध छ -- वरुण तारा भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "बढी",
+            "generated_answer": "कम",
+            "correct": false
+          },
+          {
+            "task_type": "chained_relation",
+            "prompt": "तरुण श्याम भन्दा सस्तो छ। श्याम दीपक भन्दा सस्तो छ। तरुण र दीपक बीच के सम्बन्ध छ -- तरुण दीपक भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "कम",
+            "generated_answer": "बढी",
+            "correct": false
+          }
+        ]
+      },
+      "pairwise_attr": {
+        "successes": [
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "मनिषा को परिमाण 17 किलो छ। पूजा को परिमाण 11 किलो छ। के मनिषा को परिमाण पूजा भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "बढी",
+            "generated_answer": "बढी",
+            "correct": true
+          },
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "अञ्जली को परिमाण 31 किलो छ। कविता को परिमाण 77 किलो छ। के अञ्जली को परिमाण कविता भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "कम",
+            "generated_answer": "कम",
+            "correct": true
+          }
+        ],
+        "failures": [
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "अभिषेक को मूल्य 4967 रुपैयाँ छ। गीता को मूल्य 384 रुपैयाँ छ। के अभिषेक को मूल्य गीता भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "बढी",
+            "generated_answer": "कम",
+            "correct": false
+          },
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "विजय को उमेर 90 वर्ष छ। सुनिता को उमेर 14 वर्ष छ। के विजय को उमेर सुनिता भन्दा बढी छ, कम छ, या बराबर छ?",
+            "gold_answer": "बढी",
+            "generated_answer": "कम",
+            "correct": false
+          }
+        ]
+      }
+    }
+  }
+}

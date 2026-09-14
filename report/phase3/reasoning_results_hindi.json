@@ -1,0 +1,258 @@
+{
+  "language": "hindi",
+  "n_test_examples": 1200,
+  "chance_baselines": {
+    "three_way_attr": {
+      "majority_class": 0.03,
+      "n_distinct_gold_answers": 70,
+      "random_prompt_entity": 0.3333333333333333,
+      "random_least_mentioned_entity": 0.3333333333333333
+    },
+    "transitive_order": {
+      "majority_class": 0.02666666666666667,
+      "n_distinct_gold_answers": 71,
+      "random_prompt_entity": 0.3333333333333333,
+      "random_least_mentioned_entity": 0.5
+    },
+    "chained_relation": {
+      "majority_class": 0.5266666666666666,
+      "n_distinct_gold_answers": 2
+    },
+    "pairwise_attr": {
+      "majority_class": 0.4033333333333333,
+      "n_distinct_gold_answers": 3
+    }
+  },
+  "pretrained_accuracy": {
+    "three_way_attr": 0.0,
+    "transitive_order": 0.0,
+    "chained_relation": 0.0,
+    "pairwise_attr": 0.0,
+    "overall": 0.0
+  },
+  "finetuned_accuracy": {
+    "three_way_attr": 0.3466666666666667,
+    "transitive_order": 0.4066666666666667,
+    "chained_relation": 0.5533333333333333,
+    "pairwise_attr": 0.44333333333333336,
+    "overall": 0.4375
+  },
+  "qualitative_examples": {
+    "pretrained": {
+      "three_way_attr": {
+        "successes": [],
+        "failures": [
+          {
+            "task_type": "three_way_attr",
+            "prompt": "प्रकाश की लंबाई 147 सेंटीमीटर है। ललिता की लंबाई 194 सेंटीमीटर है। मोहन की लंबाई 139 सेंटीमीटर है। सबसे ज़्यादा लंबाई किसकी है?",
+            "gold_answer": "ललिता",
+            "generated_answer": "1. 12 min ago",
+            "correct": false
+          },
+          {
+            "task_type": "three_way_attr",
+            "prompt": "संदीप की मात्रा 66 किलो है। ममता की मात्रा 5 किलो है। प्रदीप की मात्रा 9 किलो है। सबसे कम मात्रा किसकी है?",
+            "gold_answer": "ममता",
+            "generated_answer": "1. 10 लाख रुपये की कीमत पर",
+            "correct": false
+          }
+        ]
+      },
+      "transitive_order": {
+        "successes": [],
+        "failures": [
+          {
+            "task_type": "transitive_order",
+            "prompt": "सीता कम है नरेंद्र से। नरेंद्र कम है पवन से। सबसे बड़ा कौन है?",
+            "gold_answer": "पवन",
+            "generated_answer": "1982 में, 1982",
+            "correct": false
+          },
+          {
+            "task_type": "transitive_order",
+            "prompt": "पवन सस्ता है राम से। पवन महँगा है विजय से। सबसे बड़ा कौन है?",
+            "gold_answer": "राम",
+            "generated_answer": "1. 10 लाख रुपये का नोट, जानिए",
+            "correct": false
+          }
+        ]
+      },
+      "chained_relation": {
+        "successes": [],
+        "failures": [
+          {
+            "task_type": "chained_relation",
+            "prompt": "संजय छोटा है प्रकाश से। प्रकाश छोटा है वंदना से। संजय और वंदना के बीच क्या संबंध है -- संजय वंदना से अधिक है, कम है, या बराबर है?",
+            "gold_answer": "कम",
+            "generated_answer": "1. 30 लाख रुपये की लागत से",
+            "correct": false
+          },
+          {
+            "task_type": "chained_relation",
+            "prompt": "वरुण ज़्यादा है अंजलि से। अंजलि ज़्यादा है तरुणा से। वरुण और तरुणा के बीच क्या संबंध है -- वरुण तरुणा से अधिक है, कम है, या बराबर है?",
+            "gold_answer": "अधिक",
+            "generated_answer": "1. 10 min ago",
+            "correct": false
+          }
+        ]
+      },
+      "pairwise_attr": {
+        "successes": [],
+        "failures": [
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "अभिषेक की कीमत 4967 रुपये है। गीता की कीमत 384 रुपये है। क्या अभिषेक की कीमत गीता से ज़्यादा है, कम है, या बराबर है?",
+            "gold_answer": "अधिक",
+            "generated_answer": "1. 10 min ago",
+            "correct": false
+          },
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "विजय की उम्र 90 साल है। सुनीता की उम्र 14 साल है। क्या विजय की उम्र सुनीता से ज़्यादा है, कम है, या बराबर है?",
+            "gold_answer": "अधिक",
+            "generated_answer": "1. 10 min ago",
+            "correct": false
+          }
+        ]
+      }
+    },
+    "finetuned": {
+      "three_way_attr": {
+        "successes": [
+          {
+            "task_type": "three_way_attr",
+            "prompt": "गणेश की लंबाई 125 सेंटीमीटर है। रेखा की लंबाई 151 सेंटीमीटर है। उमा की लंबाई 192 सेंटीमीटर है। सबसे ज़्यादा लंबाई किसकी है?",
+            "gold_answer": "उमा",
+            "generated_answer": "उमा",
+            "correct": true
+          },
+          {
+            "task_type": "three_way_attr",
+            "prompt": "सुरेंद्र की लंबाई 152 सेंटीमीटर है। दीपक की लंबाई 179 सेंटीमीटर है। किरण की लंबाई 165 सेंटीमीटर है। सबसे ज़्यादा लंबाई किसकी है?",
+            "gold_answer": "दीपक",
+            "generated_answer": "दीपक",
+            "correct": true
+          }
+        ],
+        "failures": [
+          {
+            "task_type": "three_way_attr",
+            "prompt": "प्रकाश की लंबाई 147 सेंटीमीटर है। ललिता की लंबाई 194 सेंटीमीटर है। मोहन की लंबाई 139 सेंटीमीटर है। सबसे ज़्यादा लंबाई किसकी है?",
+            "gold_answer": "ललिता",
+            "generated_answer": "मोहन",
+            "correct": false
+          },
+          {
+            "task_type": "three_way_attr",
+            "prompt": "संदीप की मात्रा 66 किलो है। ममता की मात्रा 5 किलो है। प्रदीप की मात्रा 9 किलो है। सबसे कम मात्रा किसकी है?",
+            "gold_answer": "ममता",
+            "generated_answer": "संदीप",
+            "correct": false
+          }
+        ]
+      },
+      "transitive_order": {
+        "successes": [
+          {
+            "task_type": "transitive_order",
+            "prompt": "सीता कम है नरेंद्र से। नरेंद्र कम है पवन से। सबसे बड़ा कौन है?",
+            "gold_answer": "पवन",
+            "generated_answer": "पवन",
+            "correct": true
+          },
+          {
+            "task_type": "transitive_order",
+            "prompt": "सीता छोटा है अंजलि से। ललिता लंबा है अंजलि से। सबसे बड़ा कौन है?",
+            "gold_answer": "ललिता",
+            "generated_answer": "ललिता",
+            "correct": true
+          }
+        ],
+        "failures": [
+          {
+            "task_type": "transitive_order",
+            "prompt": "पवन सस्ता है राम से। पवन महँगा है विजय से। सबसे बड़ा कौन है?",
+            "gold_answer": "राम",
+            "generated_answer": "विजय",
+            "correct": false
+          },
+          {
+            "task_type": "transitive_order",
+            "prompt": "नरेंद्र छोटा है निशा से। मोहन बड़ा है निशा से। सबसे छोटा कौन है?",
+            "gold_answer": "नरेंद्र",
+            "generated_answer": "मोहन",
+            "correct": false
+          }
+        ]
+      },
+      "chained_relation": {
+        "successes": [
+          {
+            "task_type": "chained_relation",
+            "prompt": "संजय छोटा है प्रकाश से। प्रकाश छोटा है वंदना से। संजय और वंदना के बीच क्या संबंध है -- संजय वंदना से अधिक है, कम है, या बराबर है?",
+            "gold_answer": "कम",
+            "generated_answer": "कम",
+            "correct": true
+          },
+          {
+            "task_type": "chained_relation",
+            "prompt": "सीता कम है मोहन से। मोहन कम है वरुण से। सीता और वरुण के बीच क्या संबंध है -- सीता वरुण से अधिक है, कम है, या बराबर है?",
+            "gold_answer": "कम",
+            "generated_answer": "कम",
+            "correct": true
+          }
+        ],
+        "failures": [
+          {
+            "task_type": "chained_relation",
+            "prompt": "वरुण ज़्यादा है अंजलि से। अंजलि ज़्यादा है तरुणा से। वरुण और तरुणा के बीच क्या संबंध है -- वरुण तरुणा से अधिक है, कम है, या बराबर है?",
+            "gold_answer": "अधिक",
+            "generated_answer": "कम",
+            "correct": false
+          },
+          {
+            "task_type": "chained_relation",
+            "prompt": "तरुण सस्ता है श्याम से। श्याम सस्ता है दीपक से। तरुण और दीपक के बीच क्या संबंध है -- तरुण दीपक से अधिक है, कम है, या बराबर है?",
+            "gold_answer": "कम",
+            "generated_answer": "अधिक",
+            "correct": false
+          }
+        ]
+      },
+      "pairwise_attr": {
+        "successes": [
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "मनीषा की मात्रा 17 किलो है। पूजा की मात्रा 11 किलो है। क्या मनीषा की मात्रा पूजा से ज़्यादा है, कम है, या बराबर है?",
+            "gold_answer": "अधिक",
+            "generated_answer": "अधिक",
+            "correct": true
+          },
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "अंजलि की मात्रा 31 किलो है। कविता की मात्रा 77 किलो है। क्या अंजलि की मात्रा कविता से ज़्यादा है, कम है, या बराबर है?",
+            "gold_answer": "कम",
+            "generated_answer": "कम",
+            "correct": true
+          }
+        ],
+        "failures": [
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "अभिषेक की कीमत 4967 रुपये है। गीता की कीमत 384 रुपये है। क्या अभिषेक की कीमत गीता से ज़्यादा है, कम है, या बराबर है?",
+            "gold_answer": "अधिक",
+            "generated_answer": "कम",
+            "correct": false
+          },
+          {
+            "task_type": "pairwise_attr",
+            "prompt": "विजय की उम्र 90 साल है। सुनीता की उम्र 14 साल है। क्या विजय की उम्र सुनीता से ज़्यादा है, कम है, या बराबर है?",
+            "gold_answer": "अधिक",
+            "generated_answer": "कम",
+            "correct": false
+          }
+        ]
+      }
+    }
+  }
+}

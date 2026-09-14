@@ -134,9 +134,7 @@ Section 1.5 documents what was tried and §4 gives the evidence for why.
 
 ### 1.5 Qualitative successes and failures
 
-<!-- TODO: fill from report/phase3/reasoning_results_<lang>.json qualitative_examples
-     once the current run's files are downloaded. Include 2 successes and 2 failures per
-     task type per language, with prompt, gold answer and generated answer. -->
+Full sets are in `report/phase3/reasoning_results_<lang>.json`; representative items follow.
 
 **Pretrained-model failure mode** (both languages, every task): the model continues the
 prompt as if it were news text rather than answering. Representative Hindi generations were
@@ -144,11 +142,53 @@ prompt as if it were news text rather than answering. Representative Hindi gener
 exactly 0.000 rather than merely low — it is a format failure, not a reasoning failure, and
 it is what the finetuning stage fixes completely.
 
-**Finetuned-model failure mode:** the model produces a well-formed answer of the correct
-type — a relation word for the fixed-label tasks, an entity name drawn from the prompt for
-the name-answer tasks — but selects it close to chance. It has learned *what kind of thing*
-to say and *which tokens are eligible*, without learning the numeric comparison that
-determines which one is right.
+**Finetuned successes.** The model answers in exactly the right form, and succeeds when the
+comparison is easy:
+
+| Task | Prompt (Hindi) | Gold | Generated |
+|---|---|---|---|
+| `pairwise_attr` | मनीषा की मात्रा 17 किलो है। पूजा की मात्रा 11 किलो है। क्या मनीषा की मात्रा पूजा से ज़्यादा है…? | अधिक | **अधिक** ✓ |
+| `three_way_attr` | गणेश 125 सेंटीमीटर। रेखा 151। उमा 192। सबसे ज़्यादा लंबाई किसकी है? | उमा | **उमा** ✓ |
+| `transitive_order` | सीता कम है नरेंद्र से। नरेंद्र कम है पवन से। सबसे बड़ा कौन है? | पवन | **पवन** ✓ |
+| `chained_relation` | संजय छोटा है प्रकाश से। प्रकाश छोटा है वंदना से। संजय और वंदना…? | कम | **कम** ✓ |
+
+Note the `three_way_attr` success: values 125 / 151 / **192**, where the answer is both the
+largest *and* the last-mentioned. The `chained_relation` success is the held-out pattern,
+answered correctly despite never appearing in training — the model is generalising the
+relation vocabulary, even if not the chaining itself.
+
+**Finetuned failures**, which are more diagnostic:
+
+| Task | Prompt (Hindi, abbreviated) | Gold | Generated |
+|---|---|---|---|
+| `pairwise_attr` | अभिषेक की कीमत **4967** रुपये। गीता की कीमत **384** रुपये। …ज़्यादा, कम, या बराबर? | अधिक | कम ✗ |
+| `three_way_attr` | प्रकाश **147**। ललिता **194**। मोहन **139**। सबसे ज़्यादा लंबाई किसकी है? | ललिता | मोहन ✗ |
+| `transitive_order` | पवन सस्ता है राम से। पवन महँगा है विजय से। सबसे बड़ा कौन है? | राम | विजय ✗ |
+| `chained_relation` | वरुण ज़्यादा है अंजलि से। अंजलि ज़्यादा है तरुणा से। …? | अधिक | कम ✗ |
+
+Three patterns are visible, and **both languages fail on the identical items** — the Nepali
+failures are the same prompts in Nepali, with the same wrong answers:
+
+1. **Digit-length comparison fails.** The `pairwise_attr` failure compares 4967 against 384
+   and answers "smaller". Numbers tokenise digit-by-digit (`4967` → `4`,`9`,`6`,`7`), so
+   comparing values of different digit-lengths requires length-awareness the model has not
+   acquired. It succeeds on 17 vs 11, where both are two digits.
+2. **The wrong extreme is selected.** In the `three_way_attr` failure the model answers
+   मोहन (139), the **minimum**, when asked for the maximum — it has located the candidate
+   set and is selecting within it, but not applying the requested direction.
+3. **A bias toward the "smaller" relation word.** Across the sampled fixed-label items the
+   model generated "smaller" 6 times against "greater" 2, where gold was an even 4–4. Both
+   `chained_relation` failures are all-"greater" chains answered "smaller".
+
+**Validation loss confirms a clean fit.** Training loss falls 3.140 → 0.593 (Hindi) and
+2.727 → 0.423 (Nepali), with validation loss converging at 0.796 → 0.726 and 0.774 → 0.658
+respectively — no divergence, no overfitting. This is worth recording because under the
+earlier disjoint-pool design validation loss sat near 8.4 nats, which looked like
+catastrophic overfitting but was purely an artifact of two-thirds of validation items
+having gold answers outside the trained vocabulary. With the shared pool the metric becomes
+interpretable, and it shows the models fit their training distribution well. **The ceiling
+is therefore not optimisation — the models learn what the data teaches; the data does not
+teach the comparison.**
 
 **Dataset defects found and fixed during Phase 3.** These are reported because each one
 inflated an earlier number, and because finding them is part of the result:
@@ -181,48 +221,64 @@ attention toolkit unchanged** (`<lang>/eval/attention.py` — entropy, mean atte
 distance, heatmap rendering) against both the pretrained and the finetuned checkpoint, on a
 comparative-reasoning prompt in each language.
 
-> **⚠ TODO — these figures are from the earlier run and must be refreshed.** The JSON
-> currently in `report/phase3/` predates the final dataset and checkpoints. Re-run the
-> attention cell and replace this section's numbers before submission. The heatmap PNGs
-> (`report/phase3/plots/`) are also still missing and are a required deliverable.
+Prompts: *"राम श्याम से बड़ा है। श्याम हरि से बड़ा है। सबसे बड़ा कौन है?"* (Hindi) and
+*"राम श्याम भन्दा जेठो छ। श्याम हरि भन्दा जेठो छ। सबैभन्दा जेठो को हो?"* (Nepali) — genuine
+transitive comparative-reasoning prompts, per spec 3.2.
 
-Mean over all 8 layers × 8 heads, on the prompt
-*"राम श्याम से बड़ा है। श्याम हरि से बड़ा है। सबसे बड़ा कौन है?"* and its Nepali counterpart:
+Mean over all 8 layers × 8 heads:
 
 | | Hindi pretrained | Hindi finetuned | Δ | Nepali pretrained | Nepali finetuned | Δ |
 |---|---|---|---|---|---|---|
-| Mean attention entropy | 2.123 | 2.178 | **+0.055** | 2.318 | 2.340 | **+0.022** |
-| Mean attention distance | 3.984 | 3.642 | **−0.342** | 4.662 | 4.270 | **−0.392** |
+| Mean attention entropy | 2.123 | 2.121 | **−0.002** | 2.318 | 2.344 | **+0.026** |
+| Mean attention distance | 3.984 | 4.234 | **+0.250** | 4.662 | 4.779 | **+0.117** |
 
 Per-layer, early (layer 0) vs. late (layer 7):
 
 | | Hindi L0 | Hindi L7 | Nepali L0 | Nepali L7 |
 |---|---|---|---|---|
 | Entropy, pretrained | 2.595 | 1.811 | 2.767 | 2.059 |
-| Entropy, finetuned | 2.399 | 1.862 | 2.655 | 1.978 |
+| Entropy, finetuned | 2.383 | 1.646 | 2.672 | 1.830 |
+| Entropy Δ | **−0.212** | **−0.165** | **−0.096** | **−0.229** |
 | Distance, pretrained | 3.785 | 5.285 | 4.628 | 5.758 |
-| Distance, finetuned | 4.144 | 4.259 | 5.163 | 4.188 |
+| Distance, finetuned | 4.465 | 4.988 | 5.198 | 5.497 |
+| Distance Δ | **+0.680** | **−0.298** | **+0.571** | **−0.261** |
 
-**Local vs. long-range.** Both models show the expected depth pattern before finetuning:
-early layers attend diffusely and locally, late layers attend more sharply (entropy falls
-from ~2.6 to ~1.8 in Hindi) and reach further back (distance rises from 3.79 to 5.29).
-Finetuning **compresses attention distance in the late layers specifically** — Hindi layer 7
-falls 5.285 → 4.259 and Nepali 5.758 → 4.188, while early-layer distance slightly
-*increases* in both. The late layers, which in the pretrained model were integrating
-long-range context for next-token prediction over news text, are redirected toward a
-shorter span. This is consistent with the reasoning task's structure: the tokens that
-determine the answer (the two numeric values, or the two premise clauses) sit much closer to
-the query position than the discourse context a language model normally exploits.
+Heatmaps: `report/phase3/plots/attention_<lang>_<pretrained|finetuned>_layer{0,7}_{early,late}.png`,
+plus per-layer entropy/distance summary plots for each checkpoint.
 
-**Head specialization.** Entropy changes very little on average (+0.055 / +0.022), so
-finetuning did not broadly sharpen or diffuse attention; it redistributed *where* heads
-look rather than *how many* positions they attend to. Both models retain individual
-low-entropy heads in the middle and late layers, which is the signature of
-positionally-specialised heads.
+**Local vs. long-range.** Both pretrained models show the expected depth pattern: early
+layers attend diffusely and locally (Hindi L0 entropy 2.595, distance 3.785), late layers
+attend more sharply and reach further back (L7 entropy 1.811, distance 5.285).
 
-**Model H vs. Model L.** Nepali's attention is consistently more diffuse than Hindi's at
-every depth (mean entropy 2.318 vs 2.123 pretrained) and reaches further (4.662 vs 3.984).
-Both are explained by Nepali's higher token fertility — see §4.
+Finetuning produces the **same signed change in both languages, in opposite directions at
+the two ends of the stack**: early-layer distance rises substantially (Hindi +0.680, Nepali
++0.571) while late-layer distance falls (−0.298, −0.261). The mean masks this, moving only
++0.250 / +0.117. The interpretation is that the *division of labour between depths
+compresses*: in the pretrained model, early layers do local work and late layers integrate
+long-range context, a spread of 1.50 tokens (Hindi 3.785 → 5.285). After finetuning that
+spread narrows to 0.52 (4.465 → 4.988). Reasoning prompts are short and self-contained —
+every token needed for the answer is within the prompt — so the model stops reserving
+long-range integration for the late layers and begins gathering the premise clauses earlier.
+
+**Head specialization sharpens.** Entropy falls at *both* ends in both languages (four of
+four deltas negative, −0.096 to −0.229) even though the overall mean barely moves. Attention
+becomes more concentrated per head throughout the stack. Individual heads specialise
+strongly: the sharpest finetuned head reaches entropy **0.365** (Hindi, layer 5) and
+**0.350** (Nepali, layer 5) — near-deterministic attention to a single position, in the same
+layer in both independently-trained models.
+
+Individual heads reorganise far more than the averages suggest. The largest single shift is
+Hindi layer 1 head 6, which goes from sharp to diffuse (1.609 → 2.636, **+1.027**), and
+Nepali layer 7 head 3, which moves the opposite way (2.609 → 1.613, **−0.997**). So
+finetuning is not a uniform sharpening — it reallocates roles across heads, with some heads
+broadening as others narrow.
+
+**Model H vs. Model L.** Nepali's attention is more diffuse at every depth (mean entropy
+2.318 vs 2.123 pretrained) and reaches further (4.662 vs 3.984). Both follow from Nepali's
+higher token fertility: the same content occupies more tokens, so a head covering the same
+semantic span must spread over more positions and attend further. The finetuning response is
+nonetheless nearly identical in shape across the two languages, which suggests the
+reorganisation is driven by task structure rather than by anything language-specific.
 
 ---
 
@@ -384,6 +440,26 @@ therefore not evidence of transitivity. After closing both shortcuts, scores fel
 chance — strong evidence that the earlier numbers measured structure in the data rather than
 capability in the model, and that the model's true ability on these tasks was always close to
 what is reported here.
+
+*Fourth, the error structure itself.* The finetuned failures in §1.5 are not random. The
+model answers in the correct form every time, locates the candidate set, and then picks
+wrongly in three specific ways: it fails on numeric comparisons where the two values have
+different digit-lengths (4967 vs 384) while succeeding where they match (17 vs 11); it
+selects the *minimum* when asked for the maximum, showing it can find the extremes but not
+apply the requested direction; and it over-produces the "smaller" relation word (6 of 8
+sampled items against a 4–4 gold split). Decisively, **both languages fail on the identical
+items with the identical wrong answers** — two models that share no data, tokenizer or
+weights converge on the same errors, which points to the task structure rather than to
+anything about either corpus. The digit-length pattern in particular is expected from the
+tokenizer: numbers are segmented digit-by-digit (`4967` → `4`,`9`,`6`,`7`), and multi-digit
+tokenisation is known to impair numerical comparison in sub-billion-parameter models
+(*Number Cookbook*, arXiv:2411.03766).
+
+*Fifth, and ruling out an optimisation explanation:* validation loss converges cleanly
+(Hindi 0.796 → 0.726, Nepali 0.774 → 0.658) with training loss at 0.593 / 0.423 and no
+divergence. The models fit their training distribution well. The ceiling is therefore not
+underfitting, not overfitting, and not optimisation — it is that the training distribution
+does not contain a learnable signal for the comparison at this scale.
 
 *What remains unexplained, stated honestly.* `transitive_order` scores **below** its 0.500
 baseline in both languages (0.407 / 0.433). A model that had learned nothing but the output
