@@ -17,6 +17,11 @@
 !hindi/data/reasoning/*.jsonl
 !nepali/data/reasoning/*.jsonl
 
+# The single consolidated LaTeX-compiled report PDF IS the graded deliverable
+# (spec: one PDF, all 3 phases, <=10 pages) -- carve it out of the blanket
+# *.pdf rule above, which exists for corpus/crawl PDFs, not this one.
+!report/final/main.pdf
+
 # Pretraining/finetuning checkpoints (~280MB each). Large binary artifact per
 # the assignment's own policy -- goes to Drive/Kaggle-output links in the
 # README, never committed. train_log.jsonl inside these dirs is already
