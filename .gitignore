@@ -25,6 +25,14 @@
 # under checkpoints/ is meant to be tracked either.
 /checkpoints/
 /checkpoints_finetuned/
+/checkpoints_ablation/
+
+# Loose local scratch from bonus-ablation runs (raw eval JSON/logs/checkpoint
+# zips staged before being organized into report/ or Drive) and any ad-hoc
+# full-repo export zip -- neither is a deliverable, both are large enough to
+# be a real risk of getting swept into git history by a stray `git add -A`.
+/bonus/
+*.zip
 
 # Python
 .venv/
