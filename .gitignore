@@ -25,6 +25,7 @@
 # under checkpoints/ is meant to be tracked either.
 /checkpoints/
 /checkpoints_finetuned/
+/checkpoints_ablation/
 
 # Python
 .venv/
