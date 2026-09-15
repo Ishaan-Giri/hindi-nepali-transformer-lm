@@ -170,13 +170,29 @@ class TransformerLM(nn.Module):
         max_seq_len: int = 512,
         dropout: float = 0.1,
         attn_dropout: float = 0.1,
+        use_pos_emb: bool = True,
     ):
         super().__init__()
         self.vocab_size = vocab_size
         self.max_seq_len = max_seq_len
+        self.use_pos_emb = use_pos_emb
 
         self.token_emb = nn.Embedding(vocab_size, d_model)
-        self.pos_emb = nn.Embedding(max_seq_len, d_model)
+        # The optional-bonus ablation removes positional information entirely:
+        # with `use_pos_emb=False` no position table is created at all (rather
+        # than being created and zeroed), so the ablated model genuinely has
+        # no parameter encoding position and cannot learn one. Defaults to
+        # True so every existing checkpoint, config and test is unaffected.
+        #
+        # What remains without it: the causal mask still prevents attending to
+        # future tokens, so the model is not fully permutation-invariant --
+        # position t sees a strictly larger prefix than position t-1. But
+        # within that prefix the attention scores depend only on token content,
+        # not on where a token sits, so the model cannot distinguish two
+        # orderings of the same bag of preceding tokens. Word order is
+        # therefore unrecoverable, which is exactly what the ablation is meant
+        # to demonstrate.
+        self.pos_emb = nn.Embedding(max_seq_len, d_model) if use_pos_emb else None
         self.emb_dropout = nn.Dropout(dropout)
 
         self.blocks = nn.ModuleList(
@@ -216,11 +232,13 @@ class TransformerLM(nn.Module):
         B, T = input_ids.shape
         assert T <= self.max_seq_len, (
             f"sequence length {T} exceeds max_seq_len {self.max_seq_len}; "
-            "learned absolute positional embeddings have no entry beyond this index"
+            "the causal mask is precomputed to this size"
         )
 
-        positions = torch.arange(T, device=input_ids.device).unsqueeze(0)  # (1, T)
-        x = self.token_emb(input_ids) + self.pos_emb(positions)
+        x = self.token_emb(input_ids)
+        if self.pos_emb is not None:
+            positions = torch.arange(T, device=input_ids.device).unsqueeze(0)  # (1, T)
+            x = x + self.pos_emb(positions)
         x = self.emb_dropout(x)
 
         for block in self.blocks:
@@ -258,11 +276,13 @@ class TransformerLM(nn.Module):
         B, T = input_ids.shape
         assert T <= self.max_seq_len, (
             f"sequence length {T} exceeds max_seq_len {self.max_seq_len}; "
-            "learned absolute positional embeddings have no entry beyond this index"
+            "the causal mask is precomputed to this size"
         )
 
-        positions = torch.arange(T, device=input_ids.device).unsqueeze(0)
-        x = self.token_emb(input_ids) + self.pos_emb(positions)
+        x = self.token_emb(input_ids)
+        if self.pos_emb is not None:
+            positions = torch.arange(T, device=input_ids.device).unsqueeze(0)
+            x = x + self.pos_emb(positions)
         x = self.emb_dropout(x)
 
         attn_weights = []

@@ -43,6 +43,10 @@ def load_model(lang: str, checkpoint_path: Path, device: torch.device):
         max_seq_len=cfg["max_seq_len"],
         dropout=cfg["dropout"],
         attn_dropout=cfg["attn_dropout"],
+        # Rebuilds the ablated architecture when loading a
+        # no-positional-embedding checkpoint; absent from standard
+        # configs, so it defaults to True.
+        use_pos_emb=cfg.get("use_pos_emb", True),
     )
     model.load_state_dict(checkpoint["model_state_dict"])
     model.to(device)

@@ -150,6 +150,12 @@ def train(args: argparse.Namespace) -> None:
         max_seq_len=model_cfg["max_seq_len"],
         dropout=model_cfg["dropout"],
         attn_dropout=model_cfg["attn_dropout"],
+        # Optional-bonus ablation. Absent from the standard configs, so it
+        # defaults to True and every existing config/checkpoint is unaffected;
+        # the ablation config sets it False. Read from the config (not a CLI
+        # flag) so it is recorded in every checkpoint's saved config and the
+        # eval scripts can rebuild the right architecture without being told.
+        use_pos_emb=model_cfg.get("use_pos_emb", True),
     ).to(device)
 
     optimizer = torch.optim.AdamW(

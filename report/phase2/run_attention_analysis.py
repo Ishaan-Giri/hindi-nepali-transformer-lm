@@ -47,6 +47,10 @@ def load_model(lang: str, checkpoint_path: Path):
         vocab_size=cfg["vocab_size"], d_model=cfg["d_model"], n_layers=cfg["n_layers"],
         n_heads=cfg["n_heads"], d_ff=cfg["d_ff"], max_seq_len=cfg["max_seq_len"],
         dropout=cfg["dropout"], attn_dropout=cfg["attn_dropout"],
+        # Rebuilds the ablated architecture when loading a
+        # no-positional-embedding checkpoint; absent from standard
+        # configs, so it defaults to True.
+        use_pos_emb=cfg.get("use_pos_emb", True),
     )
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()

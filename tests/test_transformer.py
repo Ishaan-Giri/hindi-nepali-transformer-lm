@@ -152,3 +152,67 @@ def test_forward_with_attention_shapes_and_causality():
         # Each attention row is a valid probability distribution.
         row_sums = weights.sum(dim=-1)
         assert torch.allclose(row_sums, torch.ones_like(row_sums), atol=1e-5)
+
+
+def test_ablated_model_has_no_position_table_and_fewer_params():
+    """The no-positional-embedding ablation must genuinely remove the table,
+    not zero it: a zeroed table is still a parameter the optimizer could move
+    off zero, so the model would not really be position-free."""
+    standard = TransformerLM(vocab_size=8000)
+    ablated = TransformerLM(vocab_size=8000, use_pos_emb=False)
+
+    assert standard.pos_emb is not None
+    assert ablated.pos_emb is None
+    # Exactly max_seq_len * d_model fewer parameters (512 * 512).
+    assert standard.num_parameters() - ablated.num_parameters() == 512 * 512
+    assert not any("pos_emb" in name for name in ablated.state_dict())
+
+
+def test_ablated_single_layer_is_order_blind_but_standard_is_not():
+    """With one layer and no positional embeddings, the final position attends
+    over its prefix as an unordered set, so permuting that prefix cannot change
+    its output. This is the property the ablation is meant to create, and it
+    pins that positional information is really gone rather than merely reduced.
+
+    The standard model fails the same check, which is what makes the test
+    meaningful rather than vacuous.
+
+    Only checked at one layer deliberately: with several layers the causal mask
+    gives each earlier position a different-length prefix, and those
+    differences propagate upward, so a deep ablated model does recover some
+    positional information indirectly. That is a real property of causal
+    masking, not a bug, and is discussed in the ablation report.
+    """
+    torch.manual_seed(0)
+    ablated = TransformerLM(vocab_size=8000, n_layers=1, use_pos_emb=False).eval()
+    standard = TransformerLM(vocab_size=8000, n_layers=1).eval()
+
+    a = torch.tensor([[5, 6, 7]])
+    b = torch.tensor([[6, 5, 7]])  # same final token, prefix order swapped
+
+    with torch.no_grad():
+        abl_a = ablated(a)[0][0, -1]
+        abl_b = ablated(b)[0][0, -1]
+        std_a = standard(a)[0][0, -1]
+        std_b = standard(b)[0][0, -1]
+
+    assert torch.allclose(abl_a, abl_b, atol=1e-5), "ablated model still sees order"
+    assert not torch.allclose(std_a, std_b, atol=1e-5), "standard model ignores order"
+
+
+def test_ablated_model_forward_and_generate_still_work():
+    """Removing the table must not break either code path that read it."""
+    torch.manual_seed(0)
+    model = TransformerLM(vocab_size=8000, n_layers=2, use_pos_emb=False).eval()
+    ids = torch.tensor([[5, 6, 7, 8]])
+
+    logits, loss = model(ids, targets=ids)
+    assert logits.shape == (1, 4, 8000)
+    assert loss.item() > 0
+
+    out = model.generate(ids, max_new_tokens=3, greedy=True)
+    assert out.shape[1] == 7
+
+    logits2, attn = model.forward_with_attention(ids)
+    assert logits2.shape == (1, 4, 8000)
+    assert len(attn) == 2

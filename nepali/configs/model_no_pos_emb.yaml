@@ -1,0 +1,49 @@
+# Model L (Nepali) -- OPTIONAL BONUS ABLATION: positional embeddings removed.
+#
+# Identical to nepali/configs/model.yaml in every other respect, so the only
+# difference between this model and the standard Model L is the presence of
+# position information. Anything that changes between the two runs' results is
+# therefore attributable to that single factor and nothing else -- same
+# corpus, same frozen tokenizer, same depth/width, same optimizer, same
+# schedule, same seed.
+#
+# Nepali rather than Hindi was chosen for the ablation deliberately. Nepali's
+# token fertility is higher (1.4703 vs 1.3688 tokens/word at the shared 8,000
+# vocabulary), so the same content is spread across more token positions, and
+# its pretrained attention already reaches further on average (mean attention
+# distance 4.662 vs 3.984, measured in Phase 3). Model L is therefore the
+# model that leans harder on position information, which makes it the more
+# informative one to remove it from.
+#
+# `use_pos_emb: false` causes TransformerLM to not construct the position
+# table at all, rather than constructing it and zeroing it -- a zeroed table
+# is still a trainable parameter the optimizer could move off zero, so the
+# model would not genuinely be position-free. See
+# nepali/model/transformer.py for the full rationale and for what the causal
+# mask still leaks.
+
+language: nepali
+tokenizer_path: nepali/tokenizer/nepali_tokenizer.model
+
+vocab_size: 8000
+d_model: 512
+n_layers: 8
+n_heads: 8
+d_ff: 1536
+max_seq_len: 512
+dropout: 0.1
+attn_dropout: 0.1
+
+use_pos_emb: false
+
+# ~25.12M trainable params -- exactly 262,144 fewer than the standard config
+# (max_seq_len * d_model = 512 * 512), which is the removed position table:
+#   token_emb (tied):  8000 * 512            = 4,096,000
+#   pos_emb:           REMOVED               =         0
+#   8 blocks:           8 * (4*512*512 + 2*512*1536 + 4*512) = 20,987,904
+#   final_ln:           2 * 512              =     1,024
+#   total                                    ~= 25,117,696
+#
+# The 1.0% parameter reduction is small enough that any capability difference
+# is attributable to the loss of position information rather than to reduced
+# capacity.
