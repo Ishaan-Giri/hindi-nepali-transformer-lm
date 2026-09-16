@@ -2,6 +2,10 @@
 
 # Monolingual Transformer LMs: Hindi + Nepali
 
+**Final consolidated report (all three phases + bonus, <=10 pages, required by the
+instructor in addition to the per-phase reports below):**
+[`report/final/main.pdf`](report/final/main.pdf).
+
 Two independent decoder-only Transformer LMs built from scratch, per the LMA
 Individual Project spec:
 
@@ -244,7 +248,9 @@ curves.
 ## Phase 3: reasoning finetuning
 
 Full write-up with results, attention analysis and the four required questions:
-`report/phase3/report_phase3.md`.
+`report/phase3/report_phase3.md`. The consolidated final report covering all three
+phases plus the bonus ablation is `report/final/main.pdf` (linked at the top of this
+README).
 
 ### Finetuned checkpoints
 
