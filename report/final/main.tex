@@ -1,6 +1,6 @@
-\documentclass[9pt,twocolumn]{extarticle}
+\documentclass[10pt]{article}
 
-\usepackage[margin=1.4cm,columnsep=0.6cm]{geometry}
+\usepackage[margin=2cm]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{graphicx}
@@ -11,28 +11,22 @@
 \usepackage{enumitem}
 \usepackage{hyperref}
 \usepackage{xcolor}
-\usepackage{amsmath}
-\usepackage{amssymb}
 
 % Devanagari snippets are pre-rendered to PNG (report/final/img/, via Noto Sans
-% Devanagari + PIL) and inlined here, since this machine's TeX install lacks
-% the luaotfload/xetex packages needed for native OpenType script shaping.
-\newcommand{\dnimg}[1]{\raisebox{-0.08em}{\includegraphics[height=0.85em]{report/final/img/#1.png}}}
+% Devanagari + PIL) and inlined here, since this machine's TeX install does not
+% have the packages needed to shape Devanagari text directly.
+\newcommand{\dnimg}[1]{\raisebox{-0.1em}{\includegraphics[height=0.9em]{report/final/img/#1.png}}}
 
 \captionsetup{font=footnotesize,labelfont=bf,skip=3pt}
-\titlespacing*{\section}{0pt}{6pt}{3pt}
-\titlespacing*{\subsection}{0pt}{4pt}{2pt}
-\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{0.5em}{}
-\titleformat{\subsection}{\normalfont\bfseries}{\thesubsection}{0.5em}{}
-\setlist{nosep,leftmargin=1.2em}
-\setlength{\parskip}{2pt}
+\titlespacing*{\section}{0pt}{10pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{2pt}
+\setlist{nosep,leftmargin=1.4em}
+\setlength{\parskip}{4pt}
 \setlength{\parindent}{0pt}
-\renewcommand{\arraystretch}{1.0}
 
 \hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
 
-\title{\vspace{-1.5em}Monolingual Decoder-Only Transformers for Hindi and Nepali:\\
-\large Data, Pretraining, Reasoning Finetuning, and a Positional-Embedding Ablation\vspace{-0.5em}}
+\title{\vspace{-1em}Building Two Transformer Language Models from Scratch: Hindi and Nepali\vspace{-0.5em}}
 \author{Ishaan Giri \\ \small Language Models and Agents, Monsoon 2026}
 \date{\vspace{-0.5em}\small\today}
 
@@ -40,159 +34,174 @@
 \maketitle
 
 \begin{abstract}
-\noindent\footnotesize
-Two from-scratch, completely independent 25.38M-parameter decoder-only Transformers were
-built for Hindi (Model H, higher-resource) and Nepali (Model L, lower-resource): separate
-corpora ($\sim$588M / $\sim$584M training tokens), separate SentencePiece Unigram
-tokenizers (vocab 8{,}000, deliberately fixed below either language's own fertility-optimal
-size to leave more of the $\sim$25M parameter budget for the transformer body), separate
-pretraining runs, and separate reasoning-finetuning runs on a synthetic comparative-reasoning
-dataset. The central finding is that \textbf{perplexity and bits-per-byte disagree about
-which model is stronger, and the disagreement is itself informative}: perplexity favours
-Hindi (31.45 vs.\ 38.58) but bits-per-byte reverses the ordering (0.5568 vs.\ 0.4792,
-Nepali ahead) once the comparison is put on a tokenizer-independent footing. Reasoning
-finetuning teaches both models the answer format perfectly but neither model exceeds its
-task's chance baseline by more than a few points, and an optional bonus ablation
-(removing positional embeddings from Model L) shows attention range collapsing in every
-layer (mean distance $-23\%$) while overlap-based generation metrics are almost unaffected.
+\noindent\small
+For this project I built two decoder-only Transformer language models completely from
+scratch, one for Hindi (Model H, the higher-resource language) and one for Nepali
+(Model L, the lower-resource language). Both models are about 25.4M parameters, trained
+on their own separate corpus ($\sim$588M tokens for Hindi, $\sim$584M for Nepali), with
+their own tokenizer, and never sharing any data or weights. This report walks through
+what I did in each phase and what I found. The most interesting result is that
+perplexity and bits-per-byte actually disagree about which model is doing better --
+perplexity says Hindi wins, bits-per-byte says Nepali wins -- and once I looked into it,
+the disagreement itself turned out to be the useful finding, not a bug. I also finetuned
+both models on a synthetic reasoning dataset I generated myself, and did a bonus
+experiment where I removed positional embeddings entirely from the Nepali model to see
+what breaks.
 \end{abstract}
 
 \section{Introduction}
-The assignment requires two independent, from-scratch, decoder-only Transformer language
-models ($\sim$25M parameters each) for two Indian languages of different resource tiers,
-carried through data collection, pretraining, evaluation, and reasoning finetuning. Model H
-(Hindi) and Model L (Nepali) share no data, tokenizer, vocabulary, or weights at any stage.
-Every number in this report is measured directly from committed code, checkpoints, or JSON
-outputs in the repository -- none are estimated or projected.
+The assignment was to build two independent Transformer language models from scratch
+(around 25M parameters each) for two Indian languages at different resource levels, and
+take them all the way from raw data collection to pretraining, evaluation, and reasoning
+finetuning. I picked Hindi as Model H because it has a lot of text available online, and
+Nepali as Model L from the allowed low-resource list. The two models never share data,
+tokenizer, vocabulary, or weights at any point -- I kept them completely separate the
+whole way through. Every number in this report comes from actually running the code and
+reading the output files, nothing is estimated by hand.
 
-\section{Phase 1: Data and Tokenizer}
+\section{Phase 1: Getting the Data and Building a Tokenizer}
 
-\subsection{Corpora}
-Each corpus combines a manual, sitemap-driven crawl of seven news/reference domains
-(via \texttt{trafilatura}) with a downloaded subset of AI4Bharat Sangraha (\texttt{verified}
-partition). Both corpora were sized to the same $\sim$500M-token target and both clear the
-assignment's $\geq 20\%$ manual-collection floor, so Model L's harder position further on
-is not the result of a smaller or lower-manual-share corpus.
+\subsection{Where the data came from}
+For each language I combined two sources: text I crawled myself from seven news and
+reference websites (using \texttt{trafilatura} to pull clean article text out of the
+HTML), and a chunk of the AI4Bharat Sangraha dataset downloaded from Hugging Face. Both
+languages were pushed to roughly the same $\sim$500M-token target, and both comfortably
+pass the assignment's rule that at least 20\% of training tokens must come from data I
+collected myself.
 
 \begin{center}
-\footnotesize
+\small
 \begin{tabular}{lrr}
 \toprule
  & \textbf{Hindi (H)} & \textbf{Nepali (L)} \\
 \midrule
-Documents (after cleaning) & 928{,}349 & 1{,}269{,}601 \\
-Bytes (UTF-8) & 5.36\,GB & 6.56\,GB \\
+Documents after cleaning & 928{,}349 & 1{,}269{,}601 \\
+Size (UTF-8 bytes) & 5.36 GB & 6.56 GB \\
 Training tokens & 588{,}160{,}507 & 584{,}356{,}771 \\
-Manual-collection share & 21.30\% & 21.01\% \\
-Manual docs / tokens & 173{,}073 / 125.3M & (7 domains, similar split) \\
-Near-dup.\ docs removed & 62{,}216 & 157{,}455 \\
+Share from manual collection & 21.30\% & 21.01\% \\
+Near-duplicate documents removed & 62{,}216 & 157{,}455 \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Nepali needed 37\% more documents to reach essentially the same token count as Hindi
-(shorter average documents: 1{,}939 vs.\ 2{,}268 chars/doc), and its near-duplicate removal
-rate is 2.5$\times$ Hindi's -- both consistent with a narrower, more repetitive pool of
-distinct Nepali web text. Corpus independence is measured directly (SHA-256 hash
-intersection of cleaned documents): \textbf{0 documents shared} between the two corpora.
+One thing that stood out: to reach almost the same token count as Hindi, Nepali needed
+37\% more documents, because the average Nepali document is shorter (1{,}939 characters
+vs.\ 2{,}268 for Hindi). Nepali also had a much higher rate of near-duplicate pages
+(2.5 times Hindi's rate) -- probably because there just isn't as much distinct Nepali
+text on the web, so the same articles get reposted more often. I also checked that the
+two corpora don't overlap at all: I hashed every cleaned document and compared the two
+sets, and found zero documents in common.
 
-\subsection{Cleaning pipeline}
-A fixed eight-stage streaming pipeline, cheapest filters first: NFC normalization (Devanagari
-nukta letters U+0958--U+095F are on Unicode's composition-exclusion list, so plain NFC
-unifies precomposed/decomposed spellings with no custom mapping) $\to$ control-char/zero-width
-cleanup (ZWNJ/ZWJ kept except when clearly noise, since they control real Devanagari conjunct
-rendering) $\to$ whitespace collapsing $\to$ length filter ($\geq$200 chars) $\to$ script
-filter ($\geq$70\% Devanagari, $\leq$15\% Latin letters) $\to$ \textbf{repetition filter}
-(drops a document if one word 3-gram exceeds 20\% of all 3-grams, or one paragraph exceeds
-30\% of all paragraphs) $\to$ exact SHA-256 dedup $\to$ \textbf{MinHash/LSH near-dedup}
-(128 permutations, 16 bands $\times$ 8 rows, $\approx$0.72 Jaccard threshold). The last two
-stages were added beyond the assignment's own requirement, specifically because Sangraha's
-raw web crawl carries wire-service reprints and near-identical entries that exact hashing
-cannot see. Overall retention: 84.96\% (Hindi) of collected documents survive cleaning.
+\subsection{Cleaning the text}
+I ran the raw text through a pipeline with a fixed order of steps, cheapest checks
+first so slow steps never run on text that's already going to be thrown out:
+Unicode normalization (NFC), removing stray control characters, collapsing extra
+whitespace, a minimum length filter (200 characters), a script filter (mostly
+Devanagari, not too much Latin text mixed in), a repetition filter I added myself
+(drops a page if one phrase or paragraph makes up too much of it -- this catches
+templated boilerplate like share buttons or repeated disclaimers), an exact duplicate
+check, and finally a near-duplicate check using MinHash and LSH. The last two steps
+were not required by the assignment, I added them because I noticed the Sangraha data
+had a lot of wire-service reprints and near-identical articles that a simple exact-match
+check would completely miss. About 85\% of Hindi's collected documents survived the full
+pipeline.
 
-\subsection{Tokenizer}
-SentencePiece Unigram (not BPE), trained independently per language, byte-fallback enabled
-(structurally eliminates \texttt{<unk>}). Unigram was chosen over BPE because its
-likelihood-pruning approach recovers morpheme-like units more consistently in these
-morphologically rich Indo-Aryan languages than BPE's greedy pair-merging.
+\subsection{Choosing the tokenizer}
+I used SentencePiece with the Unigram algorithm (not BPE) for both languages, trained
+completely separately, with byte-fallback turned on so there's never a true unknown
+token. I picked Unigram over BPE because Hindi and Nepali are morphologically rich --
+words change a lot with prefixes and suffixes -- and Unigram's approach of pruning down
+from a big candidate set tends to land on pieces that look more like real word parts,
+compared to BPE just greedily merging the most frequent pairs.
 
-A six-point vocabulary sweep (8k/16k/24k/32k/48k/64k) measured fertility, chars/token, and
-byte-fallback rate on held-out validation text for each language. \textbf{The vocabulary
-actually shipped -- 8{,}000 for both languages -- is a deliberate parameter-budget choice by
-the author, not either language's own sweep-recommended size}: Hindi's fertility knee sits at
-24{,}000, Nepali's at 48{,}000. Shipping 8{,}000 anyway costs real, stated fertility:
+I swept six vocabulary sizes (8k, 16k, 24k, 32k, 48k, 64k) and measured fertility
+(tokens needed per word) and byte-fallback rate on held-out text for each language.
+Here's the part I want to be upfront about: \textbf{the vocabulary size I actually
+shipped, 8{,}000 for both languages, is not what this sweep recommends.} Hindi's curve
+flattens out around 24{,}000 and Nepali's around 48{,}000. I picked 8{,}000 anyway,
+and it does cost something:
 
 \begin{center}
-\footnotesize
+\small
 \begin{tabular}{lrr}
 \toprule
  & \textbf{Hindi (H)} & \textbf{Nepali (L)} \\
 \midrule
-Fertility at 8,000 (tok/word) & 1.3688 & 1.4703 \\
-Chars per token & 3.6885 & 4.3495 \\
-Byte-fallback rate & 0.001669 & 0.002690 \\
-Sweep-recommended vocab & 24{,}000 & 48{,}000 \\
-Fertility cost of shipping 8,000 & +10.3\% & +23.8\% \\
+Fertility at 8,000 (tokens/word) & 1.3688 & 1.4703 \\
+Characters per token & 3.6885 & 4.3495 \\
+Byte-fallback rate & 0.17\% & 0.27\% \\
+Vocab size the sweep recommends & 24{,}000 & 48{,}000 \\
+Fertility cost of using 8,000 instead & +10.3\% & +23.8\% \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-The reasoning: at a fixed $\sim$25M-parameter budget, vocabulary size directly sets the
-embedding matrix size (8{,}000 entries $\to$ 3.07M params vs.\ 24{,}000 $\to$ 9.22M at
-$d_{model}{=}384$), so a smaller vocabulary trades tokenization efficiency for transformer-body
-capacity. Nepali pays substantially more for this same policy than Hindi does, since its own
-fertility curve keeps improving well past where Hindi's flattens -- the first concrete sign of
-the resource-tier gap this report tracks through every later phase.
+My reasoning was about the parameter budget. With only $\sim$25M parameters total to
+work with, the vocabulary size directly decides how big the embedding table is. At
+8{,}000 pieces the embedding table is much smaller than it would be at 24{,}000 or
+48{,}000, which leaves more of the budget for the actual Transformer layers instead of
+just the lookup table. It's a real trade-off though, and Nepali pays more for it than
+Hindi does, since Nepali's fertility curve keeps improving for longer. This is actually
+the first place in the whole project where you can already see the higher-resource vs.
+lower-resource gap starting to show up.
 
-\section{Phase 2: Architecture, Pretraining, Evaluation}
+\section{Phase 2: Building and Pretraining the Model}
 
-\subsection{Architecture}
-Hand-implemented GPT-style decoder-only Transformer using only \texttt{nn.Linear},
-\texttt{nn.Embedding}, \texttt{nn.LayerNorm}, \texttt{nn.Dropout} -- no \texttt{nn.Transformer*}
-modules, no pretrained/HF classes.
+\subsection{The architecture}
+I built a GPT-style decoder-only Transformer completely by hand, using only basic
+PyTorch layers (\texttt{nn.Linear}, \texttt{nn.Embedding}, \texttt{nn.LayerNorm},
+\texttt{nn.Dropout}) -- no \texttt{nn.Transformer} modules and nothing from
+HuggingFace. Both models use the exact same architecture:
 
 \begin{center}
-\footnotesize
+\small
 \begin{tabular}{ll}
 \toprule
-$d_{model}$ / layers / heads / $d_{ff}$ & 512 / 8 / 8 / 1536 \\
-Max sequence length & 512 \\
-Positional embedding & learned absolute \\
+Model dimension / layers / heads / feed-forward size & 512 / 8 / 8 / 1536 \\
+Max sequence length & 512 tokens \\
+Positional embeddings & learned, absolute \\
 Normalization & pre-norm \\
-Embedding tying & input/output tied \\
-\textbf{Total parameters (both languages)} & \textbf{25{,}379{,}840} \\
+Input/output embedding & tied together \\
+\textbf{Total parameters} & \textbf{25{,}379{,}840} \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Depth was favoured over a wider FFN (8 layers / 3$\times$ FFN ratio, vs.\ a 6-layer/4$\times$
-alternative) because more sequential composition steps matter more at this scale, per the
-attention-distance results below. Pre-norm (not post-norm) was chosen directly, not
-compared empirically, since the assignment explicitly excludes an architecture bake-off. The
-causal mask is empirically verified: perturbing a token at position 10 changes only logits at
-positions $\geq 10$ (max diff $= 0.0$ at earlier positions).
+I went with more layers and a narrower feed-forward width (8 layers, feed-forward only
+3x the model dimension, instead of the more common 4x) rather than fewer, wider layers,
+because I wanted more depth for the model to build up longer chains of reasoning, and
+the attention-distance numbers later in this report back that choice up. I used pre-norm
+instead of post-norm because it's known to train more stably at this depth without
+needing a very careful warmup schedule -- I didn't run both and compare, since the
+assignment specifically says this isn't meant to be an architecture bake-off. I also
+double-checked that the causal mask actually works: I changed a token at position 10 and
+confirmed the logits before position 10 didn't move at all, while everything from
+position 10 onward did change.
 
 \subsection{Pretraining}
-AdamW ($\beta{=}(0.9,0.95)$, weight decay excluded from LayerNorm gains/biases), linear
-warmup (200 steps) to peak LR 3e-4 then cosine decay to 10\% of peak, effective batch 128
-(batch 32 $\times$ grad.\ accum.\ 4) at seq.\ len.\ 512, 7{,}629 steps
-($\approx$500M tokens/model), fp16 + \texttt{GradScaler}, gradient clipping 1.0, atomic
-resumable checkpoints (weights + optimizer + scheduler + step + RNG state). Both languages
-trained on separate Kaggle T4 GPU sessions, never sharing a process.
+Both models were trained with AdamW, a linear warmup of 200 steps up to a peak learning
+rate of 3e-4, then cosine decay down to 10\% of that peak. I used an effective batch
+size of 128 (batch of 32 with 4 steps of gradient accumulation) at a sequence length of
+512, for 7{,}629 steps, which comes out to roughly 500M tokens per model. Training used
+fp16 mixed precision and gradient clipping. Every checkpoint saves the model weights,
+optimizer state, scheduler state, the step number, and the RNG state together in one
+file, so training can resume exactly where it left off after a Colab/Kaggle disconnect.
+Both models were trained separately on Kaggle T4 GPUs, never on the same process.
 
 \begin{figure}[h]
 \centering
-\includegraphics[width=0.95\linewidth]{report/phase2/plots/pretrain_loss_curves.png}
-\caption{Pretraining loss, Model H vs.\ Model L. Both converge smoothly; a brief shared
-loss spike near step $\sim$1,700--1,900 recovers within a few dozen steps.}
+\includegraphics[width=0.75\linewidth]{report/phase2/plots/pretrain_loss_curves.png}
+\caption{Pretraining loss for both models. Both come down smoothly, and there's a small
+shared loss spike around step 1,700--1,900 that recovers within a few dozen steps for
+both languages.}
 \end{figure}
 
-\subsection{Language modelling evaluation}
-Full held-out val/test splits (not a subsample), scored by an independently written eval
-driver reusing \texttt{lm\_metrics.py} unchanged.
+\subsection{How well did the language models actually do?}
+I evaluated both models on their full held-out validation and test sets (not just a
+sample):
 
 \begin{center}
-\footnotesize
+\small
 \begin{tabular}{lrrrr}
 \toprule
  & \multicolumn{2}{c}{\textbf{Hindi (H)}} & \multicolumn{2}{c}{\textbf{Nepali (L)}} \\
@@ -206,44 +215,49 @@ Bits-per-byte & 0.5578 & 0.5568 & 0.4802 & 0.4792 \\
 \end{center}
 
 \subsection{Generation quality}
-100 held-out 48-token prefixes, continuations scored (prompt stripped) under greedy and
-temperature $\{0.5,1.0,1.5\}$ decoding:
+I took 100 held-out prompts (48 tokens each) and generated continuations under greedy
+decoding and three temperatures (0.5, 1.0, 1.5), then scored them against the real
+continuation from the held-out text:
 
 \begin{center}
-\scriptsize
+\small
 \begin{tabular}{llrrrrr}
 \toprule
-Setting & Lang & BLEU & chrF & ROUGE-L & Dist-2 & Rep@4 \\
+Setting & Lang & BLEU & chrF & ROUGE-L & Distinct-2 & Repeat rate \\
 \midrule
 greedy & H & 1.65 & 15.17 & 12.45 & 0.389 & 0.450 \\
 greedy & L & 2.06 & 21.17 & 11.86 & 0.438 & 0.408 \\
-$\tau{=}0.5$ & H & 1.91 & 16.64 & 12.13 & 0.648 & 0.156 \\
-$\tau{=}0.5$ & L & 1.65 & 21.84 & 10.90 & 0.663 & 0.141 \\
-$\tau{=}1.0$ & H & 0.62 & 17.73 & 9.53 & 0.910 & 0.001 \\
-$\tau{=}1.0$ & L & 0.68 & 21.97 & 8.60 & 0.930 & 0.000 \\
-$\tau{=}1.5$ & H & 0.17 & 16.57 & 6.72 & 0.986 & 0.000 \\
-$\tau{=}1.5$ & L & 0.33 & 19.87 & 4.10 & 0.985 & 0.000 \\
+temp.\ 0.5 & H & 1.91 & 16.64 & 12.13 & 0.648 & 0.156 \\
+temp.\ 0.5 & L & 1.65 & 21.84 & 10.90 & 0.663 & 0.141 \\
+temp.\ 1.0 & H & 0.62 & 17.73 & 9.53 & 0.910 & 0.001 \\
+temp.\ 1.0 & L & 0.68 & 21.97 & 8.60 & 0.930 & 0.000 \\
+temp.\ 1.5 & H & 0.17 & 16.57 & 6.72 & 0.986 & 0.000 \\
+temp.\ 1.5 & L & 0.33 & 19.87 & 4.10 & 0.985 & 0.000 \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Both models produce grammatically well-formed Devanagari at every setting -- failures are
-discourse-level, not token-level. Greedy decoding degenerates into short verbatim loops
-(e.g.\ Hindi: ``\dnimg{loop2018}'' repeated seven times); high-temperature sampling escapes the
-loop but drifts topic. This is the standard greedy-vs-sampling coherence/diversity trade-off,
-not a language-specific failure.
+The text produced at every setting is grammatically fine Devanagari -- the model isn't
+producing garbage characters or broken words. The failures are more about what it says
+than how it says it. With greedy decoding both models tend to get stuck repeating the
+same short phrase over and over (for example, Hindi repeated ``\dnimg{loop2018}'' seven
+times in a row in one sample). Turning up the temperature fixes the repetition but the
+text starts to wander off topic instead. This is the usual trade-off between greedy and
+sampling decoding, not something specific to either language.
 
-\subsection{Attention analysis}
-Post-softmax attention weights extracted via a \texttt{forward\_with\_attention} method
-verified to produce bit-identical logits to the training-path forward pass (strict superset,
-not a divergent code path). On a held-out probe sentence per language:
+\subsection{What the attention heads learned}
+I pulled out the actual post-softmax attention weights from the model (using a separate
+method that I verified produces exactly the same logits as the normal forward pass, so
+I know I'm not looking at some different code path) and looked at entropy (how spread
+out the attention is) and mean distance (how far back each position tends to look) for
+an early layer and a late layer:
 
 \begin{center}
-\scriptsize
+\small
 \begin{tabular}{lrrrr}
 \toprule
- & \multicolumn{2}{c}{Entropy (bits)} & \multicolumn{2}{c}{Mean distance (tok)} \\
- & L0 range & L7 range & L0 range & L7 range \\
+ & \multicolumn{2}{c}{Entropy range (bits)} & \multicolumn{2}{c}{Mean distance range (tokens)} \\
+ & Layer 0 & Layer 7 & Layer 0 & Layer 7 \\
 \midrule
 Hindi & 2.05--2.30 & 0.65--2.06 & 2.21--2.71 & 3.05--4.94 \\
 Nepali & 2.03--2.22 & 0.34--1.71 & 2.35--2.60 & 2.41--4.81 \\
@@ -251,139 +265,178 @@ Nepali & 2.03--2.22 & 0.34--1.71 & 2.35--2.60 & 2.41--4.81 \\
 \end{tabular}
 \end{center}
 
-Both languages show the same qualitative depth pattern: layer 0 is narrowly clustered
-(uniform, local, causal-mask-dominated) across all heads; by layer 7, heads diverge sharply --
-some become near-deterministic ``attention sinks'' fixating on the first token, others stay
-local -- clear head specialization increasing with depth.
+Both languages show the same pattern. In layer 0, every head looks pretty similar --
+attention is spread out and mostly local, basically just obeying the causal mask. By
+layer 7 the heads have clearly specialized: some heads become almost fixed on the very
+first token no matter what the query is (these are sometimes called "attention sinks"),
+while other heads stay focused on nearby tokens. This kind of specialization only shows
+up with depth, which is a small bit of evidence in favor of using more layers.
 
 \begin{figure}[h]
 \centering
-\includegraphics[width=0.95\linewidth]{report/phase2/plots/attention_hindi_layer7_late.png}
-\caption{Hindi, layer 7 (late), 4 of 8 heads, on ``India is a vast country where many
-languages are spoken.'' Heads 0--1 are attention sinks (fixate on the first token
-regardless of query); heads 2--3 stay content-local -- head specialization within one
-layer.}
+\includegraphics[width=0.75\linewidth]{report/phase2/plots/attention_hindi_layer7_late.png}
+\caption{Hindi, layer 7, 4 of 8 heads, on the sentence ``India is a vast country where
+many languages are spoken.'' Heads 0 and 1 fixate on the first token regardless of the
+query; heads 2 and 3 stay local to nearby content -- clear specialization within a
+single layer.}
 \end{figure}
 
-\subsection{Model H vs.\ Model L: the metric that flips}
-\textbf{Perplexity and bits-per-byte disagree about which model is better, and that
-disagreement is the finding.} Perplexity favours Hindi (31.45 vs.\ 38.58, Hindi $1.23\times$
-ahead) -- but perplexity is a per-\emph{token} quantity, and the two models use different
-tokenizers. Bits-per-byte, a tokenizer-independent per-\emph{byte} measure, \textbf{reverses
-the ordering}: Nepali 0.4792 vs.\ Hindi 0.5568 (Nepali $1.16\times$ ahead). The mechanism is
-fertility: Nepali's higher fertility (1.4703 vs.\ 1.3688 tok/word at the shared 8k vocabulary)
-means each Nepali token carries less information and is mechanically easier to predict,
-inflating perplexity without reflecting worse actual text modelling. Generation metrics agree
-with BPB (Nepali's greedy chrF 21.17 vs.\ Hindi's 15.17; lower repetition 0.408 vs.\ 0.450),
-and the attention analysis shows no qualitative gap between the two models' learned
-representations. \textbf{Reporting perplexity alone here would have produced a confidently
-wrong headline} (``Hindi's model is clearly better'') driven by a tokenizer artifact rather
-than a genuine modelling difference -- exactly why the assignment asks for BPB alongside
-perplexity.
+\subsection{Hindi vs.\ Nepali: perplexity and bits-per-byte don't agree}
+This is the part of Phase 2 I found most interesting. If you only look at perplexity,
+Hindi looks clearly better: 31.45 vs.\ 38.58 for Nepali. But perplexity is measured
+per token, and the two models use different tokenizers with different vocabulary
+sizes, so this comparison isn't really fair. Bits-per-byte fixes that, because it
+measures information per byte of raw text instead of per token, so it doesn't care
+which tokenizer you used. And bits-per-byte flips the ranking: Nepali actually comes
+out ahead, 0.4792 vs.\ 0.5568 for Hindi.
 
-\section{Phase 3: Reasoning Finetuning}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\linewidth]{report/final/plots/ppl_vs_bpb.png}
+\caption{The same two models, ranked oppositely by two different metrics. Perplexity
+puts Hindi ahead; bits-per-byte puts Nepali ahead.}
+\end{figure}
 
-\subsection{Synthetic dataset}
-Generated per-language from independent lexicons (no shared names/strings, only a shared
-templating engine): 6{,}000 train / 1{,}000 val / 1{,}200 test examples, four comparative-reasoning
-task families (\texttt{pairwise\_attr}, \texttt{three\_way\_attr}, \texttt{transitive\_order},
-plus a held-out-pattern \texttt{chained\_relation} generated only for test). Train/test
-leakage is prevented via a held-out \emph{relation pattern} (chaining never appears in
-train/val); entity names are deliberately shared across splits so both name-answer tasks
-remain learnable (an earlier disjoint-pool design pinned them at exactly 0.000 -- see
-\S4.4). Zero prompt overlap between any two splits, verified by assertion.
+The reason this happens is fertility. Nepali needs more tokens to say the same thing
+(1.4703 tokens per word vs.\ 1.3688 for Hindi, at the same 8,000-piece vocabulary size),
+so each individual Nepali token carries less information and is naturally easier to
+guess correctly, which makes the perplexity number look artificially good for a model
+whose tokens are just smaller. This isn't just a quirk of one metric either -- the
+generation scores agree with the bits-per-byte story too (Nepali's chrF and repeat rate
+are both better), and I didn't see any real difference in the quality of what the
+attention heads learned between the two models. If I had only reported perplexity here,
+I would have confidently said Hindi's model is better, and that conclusion would have
+been wrong -- it would have just been measuring a tokenizer difference, not a real gap
+in how well the model understands the language. This is exactly why the assignment asks
+for both metrics side by side.
 
-\subsection{Protocol}
-Finetuned from each language's own Phase 2 checkpoint, tokenizer/vocabulary frozen. AdamW,
-peak LR 5e-5 (linear warmup 50 steps, cosine decay), batch 32, 5 epochs (940 steps), loss
-masked to the answer span only. Same resumable checkpoint format as pretraining.
+\section{Phase 3: Teaching the Models to Reason}
+
+\subsection{The dataset I built}
+I generated a synthetic dataset for each language from my own lexicon of names, so the
+two datasets don't share any names or strings (they do share the same template
+generation code, since writing the whole thing twice for no reason didn't make sense).
+Each language gets 6{,}000 training examples, 1{,}000 validation, and 1{,}200 test,
+split across four task types: comparing two things, comparing three things, ordering
+things along a chain, and a fourth type (chained relations) that only appears in the
+test set, never in training, on purpose. I did this specifically to stop the model from
+just memorizing the chaining pattern instead of actually reasoning about it. I checked
+there's zero overlap in prompts between any of the splits.
+
+One thing worth mentioning: in an earlier version I gave train and test completely
+different sets of names, which sounds like the "correct" way to avoid leakage, but it
+actually broke the two tasks that need to answer with a name -- the model just couldn't
+learn to answer with a name it had literally never seen before, so both tasks got stuck
+at exactly 0\% accuracy. I fixed this by sharing the name pool across splits again (only
+the chained-relation pattern stays held out), and both tasks immediately became
+learnable.
+
+\subsection{How I finetuned it}
+I started from each language's own pretrained checkpoint and kept its tokenizer and
+vocabulary completely frozen -- no retraining the tokenizer. Finetuning used AdamW with
+a much smaller peak learning rate (5e-5), 50 warmup steps, batch size 32, for 5 epochs
+(940 steps total), and the loss is only computed on the answer part of each example, not
+the question. Checkpoints use the exact same resumable format as pretraining.
 
 \subsection{Results}
-Exact-match accuracy on the 1{,}200-item test set, with chance baselines computed from the
-test split itself (several raw accuracies are close to trivial without them):
+I measured exact-match accuracy on the 1{,}200-example test set. I also worked out a
+chance baseline for each task from the test data itself, because some of these raw
+accuracy numbers look meaningful but are actually close to what you'd get by guessing:
 
 \begin{center}
-\scriptsize
+\small
 \begin{tabular}{lrrrrr}
 \toprule
-Task & \multicolumn{2}{c}{Hindi} & \multicolumn{2}{c}{Nepali} & Baseline \\
- & pre. & fine. & pre. & fine. & \\
+Task & \multicolumn{2}{c}{Hindi} & \multicolumn{2}{c}{Nepali} & Chance \\
+ & pretrained & finetuned & pretrained & finetuned & baseline \\
 \midrule
-pairwise\_attr & 0 & 0.443 & 0 & 0.433 & 0.403 \\
-three\_way\_attr & 0 & 0.347 & 0 & 0.370 & 0.333 \\
-transitive\_order & 0 & 0.407 & 0 & 0.433 & \textbf{0.500} \\
-chained\_relation & 0 & 0.553 & 0 & 0.527 & 0.527 \\
+Pairwise comparison & 0 & 0.443 & 0 & 0.433 & 0.403 \\
+Three-way comparison & 0 & 0.347 & 0 & 0.370 & 0.333 \\
+Transitive ordering & 0 & 0.407 & 0 & 0.433 & \textbf{0.500} \\
+Chained relation & 0 & 0.553 & 0 & 0.527 & 0.527 \\
 \textbf{Overall} & 0 & \textbf{0.438} & 0 & \textbf{0.441} & -- \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Pretrained models score exactly 0.000 on every task -- they continue the prompt as news
-text (e.g.\ ``\dnimg{boilerplate}''-style boilerplate) rather than answering. Finetuning
-teaches the answer \emph{format} perfectly and reliably, but every finetuned task sits within
-$\sim$4 points of its chance baseline, and \texttt{transitive\_order} sits \emph{below} it in
-both languages ($-9.3$, $-6.7$). \textbf{The honest conclusion: finetuning taught the output
-format, not the underlying comparison.}
+Before finetuning, both models score exactly 0 on every task, because they just keep
+writing news-style text after the question instead of answering it. After finetuning,
+both models reliably produce an answer in the right format, but the accuracy on every
+single task lands within about 4 points of random guessing, and transitive ordering is
+actually below chance in both languages. So the honest reading of this table is:
+finetuning taught the model to produce an answer that looks like the right format, but
+it did not teach the model to actually do the comparison.
 
-Representative Hindi finetuned outputs (Nepali fails on the same items with the same wrong
-answers, \S4.4):
+Here are a few real examples from the finetuned Hindi model (Nepali fails on very
+similar items with very similar wrong answers):
 
 \begin{center}
-\scriptsize
+\small
 \begin{tabular}{lccc}
 \toprule
-Task & Gold & Generated & \\
+Task & Correct answer & Model's answer & \\
 \midrule
-pairwise\_attr & \dnimg{adhik} & \dnimg{adhik} & \checkmark \\
-three\_way\_attr & \dnimg{uma} & \dnimg{uma} & \checkmark \\
-transitive\_order & \dnimg{pawan} & \dnimg{pawan} & \checkmark \\
-chained\_relation & \dnimg{kam} & \dnimg{kam} & \checkmark \\
+Pairwise comparison & \dnimg{adhik} & \dnimg{adhik} & correct \\
+Three-way comparison & \dnimg{uma} & \dnimg{uma} & correct \\
+Transitive ordering & \dnimg{pawan} & \dnimg{pawan} & correct \\
+Chained relation & \dnimg{kam} & \dnimg{kam} & correct \\
 \midrule
-pairwise\_attr (4967 vs.\ 384) & \dnimg{adhik} & \dnimg{kam} & $\times$ \\
-three\_way\_attr & \dnimg{lalita} & \dnimg{mohan} & $\times$ \\
-transitive\_order & \dnimg{ram} & \dnimg{vijay} & $\times$ \\
-chained\_relation & \dnimg{adhik} & \dnimg{kam} & $\times$ \\
+Pairwise (4967 vs.\ 384) & \dnimg{adhik} & \dnimg{kam} & wrong \\
+Three-way comparison & \dnimg{lalita} & \dnimg{mohan} & wrong \\
+Transitive ordering & \dnimg{ram} & \dnimg{vijay} & wrong \\
+Chained relation & \dnimg{adhik} & \dnimg{kam} & wrong \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-\subsection{Why the ceiling is capability, not data}
-Five independent lines of evidence, not assumption:
+\subsection{Why I think this is a capability limit, not a data problem}
+I didn't want to just assume the model "isn't smart enough" -- that's too easy an
+excuse -- so I actually checked it a few different ways:
+
 \begin{enumerate}
-\item \textbf{Data-volume ablation moved nothing.} Both name-answer tasks stayed at exactly
-0.000 across 2{,}000 vs.\ 8{,}000 examples/task, 940 vs.\ 3{,}760 steps, and 36/$\sim$100/200
-distinct entity names -- quadrupling data moved the failing tasks by exactly zero.
-\item \textbf{Which tasks scored above zero, under disjoint pools.} Only the two
-fixed-vocabulary-answer tasks did; every name-answer task stayed at 0.000, with failures
-drawn from the \emph{training} name pool, never the prompt -- a documented small-transformer
-failure mode (below a task-diversity threshold, the model acts as a Bayesian estimator over
-its training prior rather than in-context copying; Raventós et al., NeurIPS 2023). Sharing
-the entity pool took both tasks off zero immediately.
-\item \textbf{Shortcut audit.} \texttt{chained\_relation} originally had a constant answer
-(300/300 ``greater''); \texttt{transitive\_order} was fully solvable by position (300/300 both
-languages). The originally-reported 0.70 Hindi \texttt{transitive\_order} was measuring
-structure in the data, not transitivity -- both were fixed by independent premise directions
-and shuffling.
-\item \textbf{Structured, shared error patterns.} Finetuned failures cluster into three
-types: digit-length-mismatched numeric comparisons fail (4967 vs.\ 384) while matched-length
-ones succeed (17 vs.\ 11); the wrong extreme is selected (finds the candidate set, picks
-min instead of max); and a bias toward the ``smaller'' relation word. \textbf{Both languages
-fail on the identical items with identical wrong answers} -- two models sharing no data,
-tokenizer, or weights converge on the same errors, pointing at task structure, not corpus.
-\item \textbf{Not an optimization failure.} Validation loss converges cleanly (Hindi
-$0.796{\to}0.726$, Nepali $0.774{\to}0.658$), no divergence -- the ceiling is the training
-distribution lacking a learnable signal for the comparison, not underfitting.
+\item \textbf{More data didn't help at all.} I re-ran training with 4x more examples
+per task (2,000 vs.\ 8,000) and 4x more steps, and the two name-answering tasks that
+were stuck at 0\% stayed at exactly 0\%. If this were a data problem, more data should
+have moved the number at least a little.
+\item \textbf{The tasks that worked, and the ones that didn't, made sense.} Under the
+earlier disjoint-name-pool setup, only the tasks with a small fixed set of answers
+(like "greater" or "smaller") worked at all -- anything that needed to answer with a
+specific name got stuck at 0\%, and its wrong guesses came from names in the training
+set, never from the actual prompt. That's a known pattern for small transformers: below
+a certain amount of task variety, the model falls back on what it saw most often during
+training instead of actually reading the prompt.
+\item \textbf{I found and fixed shortcut answers in my own dataset.} At one point the
+chained-relation task always had the answer "greater" (300 out of 300 times), and
+transitive ordering could be solved just by looking at word position, with no reasoning
+needed at all -- also 300 out of 300. An earlier reported 70\% accuracy on Hindi
+transitive ordering was really just the model learning that shortcut, not learning to
+order things. I fixed both by making sure the premises don't always point the same
+direction and by shuffling word order.
+\item \textbf{The wrong answers follow a pattern.} Looking at the mistakes, they cluster
+into a few clear types: comparing numbers with different digit lengths (like 4967 vs.\
+384) fails more often than comparing similar-length numbers (like 17 vs.\ 11); the model
+sometimes picks the wrong end of a list (picks the smallest when asked for the largest);
+and there's a general lean toward answering "smaller." The two models, which share
+nothing -- not data, not tokenizer, not weights -- make the exact same mistakes on the
+exact same test items. That really points to something about the task itself being
+hard, not something wrong with either corpus.
+\item \textbf{Training itself looks fine.} Validation loss goes down smoothly during
+finetuning for both languages (Hindi 0.796 to 0.726, Nepali 0.774 to 0.658), with no
+sign of the model failing to fit. So this isn't underfitting -- the model is learning
+everything it can from the training signal, there just isn't enough signal in these
+examples to teach real transitive comparison.
 \end{enumerate}
 
-\subsection{Post-finetune attention: depth compression}
-Reusing the Phase 2 attention toolkit unchanged, on a genuine transitive-reasoning prompt:
+\subsection{What attention looks like after finetuning}
+I reused the same attention analysis from Phase 2 on the finetuned checkpoints, using a
+genuine reasoning prompt this time:
 
 \begin{center}
-\scriptsize
+\small
 \begin{tabular}{lrrrr}
 \toprule
- & \multicolumn{2}{c}{Mean entropy} & \multicolumn{2}{c}{Mean distance} \\
- & pre. & fine. & pre. & fine. \\
+ & \multicolumn{2}{c}{Mean entropy} & \multicolumn{2}{c}{Mean distance (tokens)} \\
+ & pretrained & finetuned & pretrained & finetuned \\
 \midrule
 Hindi & 2.123 & 2.121 & 3.984 & 4.234 \\
 Nepali & 2.318 & 2.344 & 4.662 & 4.779 \\
@@ -391,72 +444,79 @@ Nepali & 2.318 & 2.344 & 4.662 & 4.779 \\
 \end{tabular}
 \end{center}
 
-The mean barely moves, but this masks a sharp \textbf{depth-compression} effect: early-layer
-distance \emph{rises} substantially after finetuning (Hindi L0 $3.785{\to}4.465$, Nepali L0
-$4.628{\to}5.198$) while late-layer distance \emph{falls} (Hindi L7 $5.285{\to}4.988$, Nepali
-L7 $5.758{\to}5.497$) -- identical sign pattern in both independently-trained models. Since
-reasoning prompts are short and self-contained, the model stops reserving long-range
-integration for late layers and gathers premises earlier. Entropy falls at \emph{both} ends
-in both languages (four of four deltas negative) -- attention sharpens per-head throughout
-the stack even as the mean stays flat, with the sharpest finetuned head reaching entropy
-0.365 (Hindi) / 0.350 (Nepali), independently, in the same layer (layer 5).
+The overall averages barely move, but that hides something more specific happening
+underneath: the early layer actually starts attending \emph{further} after finetuning
+(Hindi layer 0: 3.785 to 4.465; Nepali layer 0: 4.628 to 5.198), while the late layer
+attends a bit \emph{less far} (Hindi layer 7: 5.285 to 4.988; Nepali layer 7: 5.758 to
+5.497). Both languages move in exactly the same direction independently, which makes me
+think this is real: since the reasoning prompts are short and self-contained, the model
+doesn't need to save long-range attention for the last layer anymore, so it starts
+gathering the relevant pieces of the prompt earlier instead. Entropy also drops a bit at
+both ends in both languages, meaning attention gets a little more focused overall after
+finetuning, even though the average distance barely changed.
 
-\subsection{What most affects the lower-resource model}
-Tokenizer fertility is the dominant, propagating factor. At the shared 8{,}000-piece
-vocabulary Nepali pays 7.4\% higher fertility and 61\% higher byte-fallback rate than Hindi,
-with three measured downstream consequences: (1) perplexity is inflated relative to true
-modelling quality (resolved only by BPB, \S3.6); (2) attention must span more tokens for
-equivalent content (mean distance 4.662 vs.\ 3.984 on matched reasoning prompts); (3) exact-match
-scoring is structurally harder -- 44\% of Nepali entity names tokenize into multiple pieces
-(mean 1.62 tok/name) vs.\ 29\% for Hindi (1.36), and one name (\dnimg{kamala} $\to$
-\dnimg{kam}+\dnimg{la})
-fragments into a piece that is itself the relation word ``smaller.''
+\subsection{What hurt the lower-resource model the most}
+Looking across everything, tokenizer fertility is the one factor that shows up again and
+again for Nepali. At the same 8,000-piece vocabulary, Nepali needs 7.4\% more tokens per
+word and has a 61\% higher byte-fallback rate than Hindi, and this shows up in at least
+three places: it inflates Nepali's perplexity number even though bits-per-byte says the
+model is fine (Section 3.6); it means attention has to reach across more tokens to cover
+the same amount of content (4.662 vs.\ 3.984 tokens on matched reasoning prompts); and it
+makes exact-match scoring structurally harder, because 44\% of Nepali names get split
+into more than one token (versus 29\% for Hindi). One name in particular,
+\dnimg{kamala}, gets split into \dnimg{kam} + \dnimg{la} -- and \dnimg{kam} on its own
+happens to also be the word for "less," which is exactly the kind of thing that could
+quietly confuse a comparison task.
 
-\section{Bonus: No-Positional-Embedding Ablation (Model L)}
-Model L was retrained from scratch with the position table \emph{removed} (not zeroed --
-a zeroed table remains a trainable, optimizable parameter, so removal is the only way to
-be genuinely position-free), identical in every other respect
-(25{,}117{,}696 params, $-262{,}144$, $-1.0\%$). Nepali was chosen because it already leans
-harder on position (higher fertility, longer pretrained attention distance).
+\section{Bonus: What Happens Without Positional Embeddings}
+As the optional bonus, I retrained the Nepali model from scratch with the positional
+embedding table removed entirely (not just zeroed out -- a zeroed table is still a
+parameter the optimizer could learn to move, so removing it completely is the only way
+to be sure the model really has no position information). Everything else about the
+model stayed identical. I picked Nepali for this because it already relies more on
+position than Hindi does (it has higher fertility and a longer average attention
+distance in the standard model).
 
 \begin{center}
-\scriptsize
+\small
 \begin{tabular}{lrrr}
 \toprule
-Metric (val) & Standard & Ablation & $\Delta$ \\
+Metric (validation) & Standard & No positional embedding & Change \\
 \midrule
-Perplexity & 38.90 & 44.17 & $+13.6\%$ \\
-Bits-per-byte & 0.4802 & 0.4750 & $\approx$flat \\
-Mean attn.\ entropy & 1.624 & 1.826 & $+12.5\%$ \\
-Mean attn.\ distance (tok) & 2.964 & 2.279 & $-23.1\%$ \\
+Perplexity & 38.90 & 44.17 & +13.6\% \\
+Bits-per-byte & 0.4802 & 0.4750 & about the same \\
+Mean attention entropy & 1.624 & 1.826 & +12.5\% \\
+Mean attention distance (tokens) & 2.964 & 2.279 & -23.1\% \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Removing position information costs $\sim$13.6\% perplexity, and \textbf{attention distance
-collapses in every one of the 8 layers} (sharpest at layer 0: $2.490{\to}1.335$, $-46\%$) --
-without an explicit position signal, heads default to attending nearby rather than
-deliberately reaching across the sequence. Yet overlap-based generation metrics
-(BLEU/chrF/ROUGE-L) barely move, since the causal mask alone still supplies enough implicit
-ordering for local fluency.
-
 \begin{figure}[h]
 \centering
-\includegraphics[width=0.95\linewidth]{report/bonus/plots/ablation_vs_standard_loss.png}
-\caption{Training/validation loss, standard vs.\ no-positional-embedding Nepali. Both
-converge smoothly over the same 7,629 steps; the ablated model settles at a slightly
-higher loss floor.}
+\includegraphics[width=0.75\linewidth]{report/bonus/plots/ablation_vs_standard_loss.png}
+\caption{Nepali training and validation loss, standard model vs.\ no-positional-embedding
+model. Both converge over the same 7,629 steps; the ablated model settles at a slightly
+higher loss.}
 \end{figure}
 
-Full breakdown and worked samples: \texttt{report/bonus/bonus\_analysis.md}.
+Removing position information costs about 13.6\% in perplexity, and the attention
+distance drops in every one of the 8 layers, most sharply in layer 0 (2.490 down to
+1.335, a 46\% drop). Without an explicit position signal, the heads just default to
+looking at whatever is nearby instead of deliberately reaching further back. What
+surprised me a bit is that BLEU/chrF/ROUGE-L barely change at all -- I think this is
+because the causal mask by itself (each position can only see what came before it)
+already gives the model enough of a sense of order to produce locally fluent text, even
+without knowing exactly how far back it's looking.
 
-\section{Reproducibility and Artifacts}
-Code: branch \texttt{phase-3} (graded submission), bonus ablation on branch
-\texttt{bonus} (kept separate, per design). Checkpoints (pretrained, finetuned, ablation) and
-raw corpora: Google Drive, links in \texttt{README.md}. All reported numbers are regenerated
-by driver scripts under \texttt{report/phase\{1,2,3\}/} and \texttt{report/bonus/} from
-committed code and checkpoints, not hand-entered. 135 automated tests
-(\texttt{pytest tests/}) cover the tokenizer, model, training loop, checkpointing, data
-pipeline, and every evaluation metric.
+\section{Reproducibility}
+All code is on branch \texttt{phase-3} (the graded branch), with the bonus ablation on
+a separate branch called \texttt{bonus}. Checkpoints (pretrained, finetuned, and the
+ablation) and the raw corpora are on Google Drive, linked from \texttt{README.md}. Every
+number in this report is produced by a script under \texttt{report/phase1/},
+\texttt{report/phase2/}, \texttt{report/phase3/}, or \texttt{report/bonus/} that reads
+directly from the committed code and checkpoints -- nothing here was typed in by hand
+from memory. There are 135 automated tests (\texttt{pytest tests/}) covering the
+tokenizer, the model, the training loop, checkpointing, the data pipeline, and every
+evaluation metric used in this report.
 
 \end{document}
