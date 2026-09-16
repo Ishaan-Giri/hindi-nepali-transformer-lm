@@ -224,15 +224,16 @@ not need to request access.
 Both models' final pretrained checkpoints (`checkpoints/hindi/`, `checkpoints/nepali/`
 -- gitignored, per the assignment's large-artifact policy) are on Google Drive:
 
-**Drive folder (contains both languages' checkpoints):**
+**Drive folder (contains both languages' pretrained AND finetuned checkpoints,
+under `<lang>/pretrained/` and `<lang>/finetuned/`):**
 https://drive.google.com/drive/u/0/folders/1kfyvyEYMEHNsSmdPqN4XQWDzZ9FkpHM8
 
 | Language | Checkpoint | Step | Params | Contents |
 | --- | --- | --- | --- | --- |
-| Hindi (Model H) | `checkpoints/hindi/step_7629.pt` | 7,629 | 25,379,840 | model weights, optimizer state, scheduler state, step, config, RNG state |
-| Nepali (Model L) | `checkpoints/nepali/step_7629.pt` | 7,629 | 25,379,840 | model weights, optimizer state, scheduler state, step, config, RNG state |
+| Hindi (Model H) | `hindi/pretrained/step_7629.pt` | 7,629 | 25,379,840 | model weights, optimizer state, scheduler state, step, config, RNG state |
+| Nepali (Model L) | `nepali/pretrained/step_7629.pt` | 7,629 | 25,379,840 | model weights, optimizer state, scheduler state, step, config, RNG state |
 
-Each language's `checkpoints/<lang>/train_log.jsonl` (full per-step training/validation
+Each language's `train_log.jsonl` (full per-step training/validation
 loss history) is included alongside its checkpoint in the same Drive folder. Both
 checkpoints were trained independently on Kaggle T4 GPUs (one notebook per language,
 never sharing a GPU or training process) and are resumable via
@@ -249,17 +250,19 @@ Full write-up with results, attention analysis and the four required questions:
 
 Both models' finetuned checkpoints (`checkpoints_finetuned/hindi/`,
 `checkpoints_finetuned/nepali/` -- gitignored, per the assignment's large-artifact
-policy) are on Google Drive:
+policy) are on Google Drive, in the same folder as the Phase 2 pretrained checkpoints
+above, under `<lang>/finetuned/`:
 
-**Drive folder (contains both languages' finetuned checkpoints):**
-<!-- TODO: paste the shareable Drive folder URL here, set to "anyone with the link can view" -->
+**Drive folder (contains both languages' pretrained AND finetuned checkpoints,
+under `<lang>/pretrained/` and `<lang>/finetuned/`):**
+https://drive.google.com/drive/u/0/folders/1kfyvyEYMEHNsSmdPqN4XQWDzZ9FkpHM8
 
 | Language | Checkpoint | Step | Params | Contents |
 | --- | --- | --- | --- | --- |
-| Hindi (Model H) | `checkpoints_finetuned/hindi/step_940.pt` | 940 | 25,379,840 | model weights, optimizer state, scheduler state, step, config |
-| Nepali (Model L) | `checkpoints_finetuned/nepali/step_940.pt` | 940 | 25,379,840 | model weights, optimizer state, scheduler state, step, config |
+| Hindi (Model H) | `hindi/finetuned/step_940.pt` | 940 | 25,379,840 | model weights, optimizer state, scheduler state, step, config |
+| Nepali (Model L) | `nepali/finetuned/step_940.pt` | 940 | 25,379,840 | model weights, optimizer state, scheduler state, step, config |
 
-Each language's `checkpoints_finetuned/<lang>/finetune_log.jsonl` (per-step training loss
+Each language's `finetune_log.jsonl` (per-step training loss
 and per-epoch validation loss) is included alongside its checkpoint in the same folder.
 The format is identical to pretraining's and is resumable via the same
 `<lang>/train/checkpoint.py` -- finetuning reuses that module unchanged rather than
